@@ -14,7 +14,7 @@ ffi-bindgen = ["ffi", "uniffi/cli"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 toml = "1"
-uniffi = { version = "0.32", optional = true }
+uniffi = { version = "0.33", optional = true }
 
 [[bin]]
 name = "uniffi-bindgen-swift"
