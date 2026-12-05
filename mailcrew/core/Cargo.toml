@@ -52,7 +52,7 @@ rustls-webpki = { version = "0.103", features = ["ring"] }
 rustls-pki-types = { version = "1", features = ["std"] }
 x509-parser = "0.18"
 flate2 = "1"
-uniffi = { version = "0.32", optional = true }
+uniffi = { version = "0.33", optional = true }
 
 [dev-dependencies]
 # Mark certificates made up for the tests of the BIMI checks.
