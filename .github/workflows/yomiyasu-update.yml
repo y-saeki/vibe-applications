@@ -1,21 +1,33 @@
 name: yomiyasu update
 
 # The yomiyasu skill is vendored under .claude/skills/yomiyasu/ because cloud
-# sessions do not install plugins. This keeps the copy on upstream's latest
-# release tag by opening a pull request whenever a newer one appears, which
-# yomiyasu-merge.yml then merges once every check on it has passed. Release
-# tags rather than upstream's main, because main moves several times a day and
+# sessions do not install plugins. This keeps the copy on upstream's release
+# tags, rather than upstream's main, because main moves several times a day and
 # may carry half-finished work.
 #
+# The vendored copy is instructions that every session follows and scripts that
+# every session runs, so a compromised upstream release would reach every
+# session that loads the skill. Three things keep that in check:
+# - A new tag is first copied onto a yomiyasu-update/<tag> branch without a
+#   pull request, and the pull request is opened only once that branch is
+#   COOLDOWN_HOURS old. A release pulled because it was compromised is usually
+#   pulled within that time. The age is that of our own commit, not upstream's
+#   tag date, which whoever controls upstream can set to anything.
+# - A pull request, or a waiting branch, whose tag has disappeared upstream is
+#   closed and its branch deleted. If the tag of the version already vendored
+#   disappears, the run fails so that someone looks.
+# - Nothing merges on its own. Updating a skill is never urgent, so the owner
+#   merges it when it suits them; only the newest pull request is kept open.
+#
 # A pull request opened with the default GITHUB_TOKEN does not trigger other
-# workflows, so neither the required version checks nor yomiyasu-merge.yml ever
-# run on it, and it can only be merged by hand. The owner's token opens it as
-# the owner instead: YOMIYASU_UPDATE_TOKEN when it is set, otherwise the
-# LESSONS_GITHUB_TOKEN that lessons.yml already uses for the same purpose (both
-# fine-grained, with contents and pull requests write on this repository).
+# workflows, so the required version checks never report on it and it cannot be
+# merged. The owner's token opens it as the owner instead: YOMIYASU_UPDATE_TOKEN
+# when it is set, otherwise the LESSONS_GITHUB_TOKEN that lessons.yml already
+# uses for the same purpose (both fine-grained, with contents and pull requests
+# write on this repository).
 on:
   schedule:
-    - cron: "17 0 * * 1"
+    - cron: "17 0 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -29,72 +41,162 @@ jobs:
   update:
     name: update yomiyasu
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
     env:
       UPSTREAM: https://github.com/nanaism/yomiyasu
+      COOLDOWN_HOURS: 72
       GH_TOKEN: ${{ secrets.YOMIYASU_UPDATE_TOKEN || secrets.LESSONS_GITHUB_TOKEN || github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
+          fetch-depth: 0
           token: ${{ secrets.YOMIYASU_UPDATE_TOKEN || secrets.LESSONS_GITHUB_TOKEN || github.token }}
-      - name: Find the latest upstream release
-        id: latest
+
+      - name: Read upstream's release tags
+        id: tags
         run: |
-          tag="$(git ls-remote --tags --refs "${UPSTREAM}.git" \
-            | sed 's|.*refs/tags/||' \
-            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
-            | sort -V | tail -n 1)"
-          current="$(cat .github/yomiyasu-version)"
-          if [ -z "${tag}" ]; then
+          # tag<TAB>commit, peeled so that annotated tags give the commit.
+          git ls-remote --tags "${UPSTREAM}.git" \
+            | awk '{sub("refs/tags/", "", $2); print $2 "\t" $1}' \
+            | awk -F '\t' '{t=$1; p=sub(/\^\{\}$/, "", t); if (p || !(t in c)) c[t]=$2} END {for (t in c) print t "\t" c[t]}' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+'$'\t' \
+            | sort -V > "${RUNNER_TEMP}/tags.tsv"
+          if [ ! -s "${RUNNER_TEMP}/tags.tsv" ]; then
+            # An empty answer would otherwise read as every tag having been
+            # pulled, and close everything.
             echo "::error::no release tag found in ${UPSTREAM}."
             exit 1
           fi
-          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          current="$(cat .github/yomiyasu-version)"
+          latest="$(tail -n 1 "${RUNNER_TEMP}/tags.tsv" | cut -f 1)"
           echo "current=${current}" >> "${GITHUB_OUTPUT}"
-          echo "branch=yomiyasu-update/${tag}" >> "${GITHUB_OUTPUT}"
-          if [ "${tag}" = "${current}" ]; then
-            echo "update=false" >> "${GITHUB_OUTPUT}"
-            echo "::notice::already on ${current}."
-          elif git ls-remote --exit-code --heads origin "yomiyasu-update/${tag}" > /dev/null; then
-            # The branch is left behind until its pull request is merged or the
-            # branch deleted, so a later run does not open the same one twice.
-            echo "update=false" >> "${GITHUB_OUTPUT}"
-            echo "::notice::a branch for ${tag} already exists."
-          else
-            echo "update=true" >> "${GITHUB_OUTPUT}"
+          echo "latest=${latest}" >> "${GITHUB_OUTPUT}"
+          if ! cut -f 1 "${RUNNER_TEMP}/tags.tsv" | grep -qxF "${current}"; then
+            echo "::error::${current}, the version vendored now, is no longer tagged upstream. It may have been pulled; check ${UPSTREAM} and replace the vendored copy by hand if so."
+            echo "current_gone=true" >> "${GITHUB_OUTPUT}"
           fi
-      - name: Replace the vendored copy
-        if: steps.latest.outputs.update == 'true'
+
+      - name: Copy a new tag onto a waiting branch
         env:
-          TAG: ${{ steps.latest.outputs.tag }}
+          CURRENT: ${{ steps.tags.outputs.current }}
+          TAG: ${{ steps.tags.outputs.latest }}
         run: |
+          branch="yomiyasu-update/${TAG}"
+          newest="$(printf '%s\n%s\n' "${CURRENT}" "${TAG}" | sort -V | tail -n 1)"
+          if [ "${TAG}" = "${CURRENT}" ] || [ "${newest}" != "${TAG}" ]; then
+            echo "::notice::already on ${CURRENT}."
+            exit 0
+          fi
+          if git ls-remote --exit-code --heads origin "${branch}" > /dev/null; then
+            echo "::notice::${branch} already exists."
+            exit 0
+          fi
+          commit="$(awk -F '\t' -v t="${TAG}" '$1 == t {print $2}' "${RUNNER_TEMP}/tags.tsv")"
+          rm -rf "${RUNNER_TEMP}/yomiyasu"
           git -c advice.detachedHead=false clone --quiet --depth 1 --branch "${TAG}" "${UPSTREAM}.git" "${RUNNER_TEMP}/yomiyasu"
+          cloned="$(git -C "${RUNNER_TEMP}/yomiyasu" rev-parse HEAD)"
+          if [ "${cloned}" != "${commit}" ]; then
+            echo "::error::${TAG} moved while it was being copied (${commit} then ${cloned})."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -q -c "${branch}" origin/main
           rm -rf .claude/skills/yomiyasu
           cp -R "${RUNNER_TEMP}/yomiyasu/skills/yomiyasu" .claude/skills/yomiyasu
           rm -rf .claude/skills/yomiyasu/.claude-plugin
           printf '%s\n' "${TAG}" > .github/yomiyasu-version
-      - name: Open a pull request
-        if: steps.latest.outputs.update == 'true'
-        env:
-          TAG: ${{ steps.latest.outputs.tag }}
-          CURRENT: ${{ steps.latest.outputs.current }}
-          BRANCH: ${{ steps.latest.outputs.branch }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "${BRANCH}"
           git add -A .claude/skills/yomiyasu .github/yomiyasu-version
-          git commit -m "Update the vendored yomiyasu skill to ${TAG}"
-          git push origin "${BRANCH}"
-          gh pr create --base main --head "${BRANCH}" \
-            --title "yomiyasu スキルを ${TAG} に更新する" \
-            --body "$(cat <<EOF
-          配布元の ${TAG} に合わせて、\`.claude/skills/yomiyasu/\` の同梱版を ${CURRENT} から更新します。
+          # The trailer records which upstream commit was copied, so that the
+          # pull request is not opened if the tag is later moved.
+          git commit -q -F - <<EOF
+          Update the vendored yomiyasu skill to ${TAG}
 
-          この PR は \`.github/workflows/yomiyasu-update.yml\` が作りました。差分は配布元の \`skills/yomiyasu/\` から \`.claude-plugin/\` を除いて写したものです。配布元での変更は [${CURRENT}...${TAG}](${UPSTREAM}/compare/${CURRENT}...${TAG}) で確認できます。
+          Upstream-Commit: ${commit}
+          EOF
+          git push -q origin "${branch}"
+          git switch -q main
+          echo "::notice::copied ${TAG} onto ${branch}; its pull request opens after ${COOLDOWN_HOURS} hours."
+
+      - name: Open, close and clean up the pull requests
+        env:
+          CURRENT: ${{ steps.tags.outputs.current }}
+        run: |
+          git fetch -q --prune origin '+refs/heads/yomiyasu-update/*:refs/remotes/origin/yomiyasu-update/*'
+          now="$(date +%s)"
+          failed=0
+          tagged() { awk -F '\t' -v t="$1" '$1 == t {print $2}' "${RUNNER_TEMP}/tags.tsv"; }
+          close_pr() {
+            gh api -X POST "repos/${GH_REPO}/issues/$1/comments" -f body="$2" > /dev/null
+            gh api -X PATCH "repos/${GH_REPO}/pulls/$1" -f state=closed > /dev/null
+          }
+          for ref in $(git for-each-ref --format='%(refname:strip=4)' 'refs/remotes/origin/yomiyasu-update/'); do
+            branch="yomiyasu-update/${ref}"
+            tag="${ref}"
+            pr="$(gh api "repos/${GH_REPO}/pulls?state=all&head=${GITHUB_REPOSITORY_OWNER}:${branch}&per_page=1" \
+              --jq '.[0] | select(.) | [.number, .state, (.merged_at != null)] | @tsv')"
+            IFS=$'\t' read -r number state merged <<< "${pr}"
+            if [ -z "$(tagged "${tag}")" ]; then
+              if [ "${state}" = "open" ]; then
+                close_pr "${number}" "配布元から ${tag} のタグが消えたため、この PR を閉じます。配布元が取り下げたリリースの可能性があります。"
+              fi
+              if [ "${merged}" != "true" ]; then
+                git push -q origin --delete "${branch}"
+              fi
+              echo "::warning::${tag} is no longer tagged upstream; closed and removed ${branch}."
+              continue
+            fi
+            newest="$(printf '%s\n%s\n' "${CURRENT}" "${tag}" | sort -V | tail -n 1)"
+            if [ "${tag}" = "${CURRENT}" ] || [ "${newest}" != "${tag}" ]; then
+              if [ "${state}" = "open" ]; then
+                close_pr "${number}" "同梱版がすでに ${CURRENT} になっているため、この PR を閉じます。"
+              fi
+              continue
+            fi
+            # A pull request already exists, open or closed by the owner; a
+            # closed one is not opened again.
+            [ -n "${number}" ] && continue
+            committed="$(git log -1 --format=%ct "origin/${branch}")"
+            age=$(( (now - committed) / 3600 ))
+            if [ "${age}" -lt "${COOLDOWN_HOURS}" ]; then
+              echo "::notice::${branch} is ${age} hours old; its pull request opens after ${COOLDOWN_HOURS}."
+              continue
+            fi
+            recorded="$(git log -1 --format=%B "origin/${branch}" | sed -n 's/^Upstream-Commit: //p')"
+            if [ "${recorded}" != "$(tagged "${tag}")" ]; then
+              echo "::error::${tag} now points at $(tagged "${tag}"), not at ${recorded} which was copied onto ${branch}. A moved tag is suspicious; check ${UPSTREAM} before doing anything with it."
+              failed=1
+              continue
+            fi
+            gh pr create --base main --head "${branch}" \
+              --title "yomiyasu スキルを ${tag} に更新する" \
+              --body "$(cat <<EOF
+          配布元の ${tag} に合わせて、\`.claude/skills/yomiyasu/\` の同梱版を ${CURRENT} から更新します。
+
+          この PR は \`.github/workflows/yomiyasu-update.yml\` が作りました。このワークフローが ${tag} を見つけてから ${COOLDOWN_HOURS} 時間待ち、タグが取り下げられていないことを確かめてから開いています。差分は配布元の \`skills/yomiyasu/\` から \`.claude-plugin/\` を除いて写したものです。配布元での変更は [${CURRENT}...${tag}](${UPSTREAM}/compare/${CURRENT}...${tag}) で確認できます。
+
+          自動では merge しません。配布元で ${tag} のタグが消えたときと、より新しいバージョンの PR が開いたときは自動で閉じます。
           EOF
           )"
+          done
+
+          # Keep only the newest open pull request.
+          open="$(gh api "repos/${GH_REPO}/pulls?state=open&base=main&per_page=100" \
+            --jq '.[] | select(.head.ref | startswith("yomiyasu-update/")) | [.number, (.head.ref | sub("^yomiyasu-update/"; ""))] | @tsv' \
+            | sort -t $'\t' -k2,2V)"
+          newest="$(printf '%s\n' "${open}" | tail -n 1 | cut -f 2)"
+          printf '%s\n' "${open}" | while IFS=$'\t' read -r number tag; do
+            if [ -n "${number}" ] && [ "${tag}" != "${newest}" ]; then
+              close_pr "${number}" "より新しい ${newest} の PR が開いたため、この PR を閉じます。"
+            fi
+          done
+          exit "${failed}"
+
+      - name: Fail when the vendored version was pulled
+        if: steps.tags.outputs.current_gone == 'true'
+        run: exit 1
