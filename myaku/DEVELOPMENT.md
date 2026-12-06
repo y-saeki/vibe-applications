@@ -2,8 +2,7 @@
 
 myaku をビルド・変更するための情報です。使い方やインストール方法は [README.md](./README.md) を参照してください。
 
-[hmarr/vitals](https://github.com/hmarr/vitals)(macOS 専用、Swift、開発終了)の機能を、macOS と Windows の両方で動くように作り直したものです。
-コードは引き継いでおらず、ゼロから書いています。
+[hmarr/vitals](https://github.com/hmarr/vitals)(macOS 専用、開発終了)の機能を、macOS と Windows の両方向けにゼロから書き直したものです。
 
 ## 構成の方針
 
@@ -16,37 +15,37 @@ myaku をビルド・変更するための情報です。使い方やインス�
 | Windows の UI | Win32 と Direct2D・DirectWrite(`windows` クレート) | 通知領域から開くフライアウトを、Windows 11 の標準のもの(DWM の半透明の背景、角丸、アクセントカラー)に合わせて自前で描く |
 | Rust と Swift の橋渡し | [UniFFI](https://github.com/mozilla/uniffi-rs) 0.32 | Swift のバインディングを `ffi.rs` から生成する |
 
-次の 2 つは検討しましたが、採っていません。
+次の 2 つは採っていません。
 
-- Tauri・Electron などの Web ベースの UI: 常駐アプリとしてはメモリが重く、メニューやフライアウトの見た目を OS に合わせるのも難しい
-- Windows の UI に WinUI 3(`windows-reactor`): 見た目は最も標準に近いが、Windows App Runtime の同梱で配布物と常駐時のメモリが大きくなる。一覧は 1 画面だけで、Direct2D と DWM の背景で同等の見た目を作れる
+- Tauri・Electron などの Web ベースの UI: 常駐アプリには重く、見た目を OS に合わせにくい
+- Windows の UI に WinUI 3: Windows App Runtime の同梱で配布物とメモリが大きくなる。一覧は 1 画面だけなので、Direct2D と DWM の背景で同等の見た目を作れる
 
 ### プロセスの読み方
 
-1 秒ごとに、全プロセスの CPU 時間とメモリを読みます(`runner.rs` のスレッド)。CPU 使用率は前回との差を経過時間で割った値です。
+1 秒ごとに全プロセスの CPU 時間とメモリを読み、CPU 使用率は前回との差を経過時間で割って出します。
 
-- macOS: `/bin/ps -A -o pid= -o time= -o rss= -o comm=` を実行して出力を読みます(`mac_sample.rs`)。`ps` は set-user-ID root なので、root や他のユーザーのプロセスの CPU 時間も読めます。libproc の `proc_pid_rusage` は一般ユーザーには自分のプロセスの分しか返しません。メモリは常駐セットサイズ(RSS)です
-- macOS のネットワーク: 「ネットワークの使用量を測る」がオンのときだけ、`/usr/bin/nettop -P -L 1 -J bytes_in,bytes_out` を実行して、プロセスごとの累計バイト数を読みます。前回との差を 1 秒の使用量にします。値が前回より減ることがあるため、減った分は 0 にします(Vitals と同じ扱いです)
-- Windows: `NtQuerySystemInformation(SystemProcessInformation)` を 1 回呼び、全プロセスの一覧を読みます(`win/sampler.rs`、一覧の解析は `win_sample.rs`)。管理者権限なしで他のユーザーやサービスのプロセスも読めます。メモリはタスクマネージャーと同じプライベートワーキングセットです。アイドルプロセス(PID 0)は除きます
-- Windows のネットワーク: 測りません。プロセスごとの通信量を得る手段は ETW や `GetPerTcpConnectionEStats` で、どちらも管理者権限が要ります
+- macOS: `/bin/ps` の出力を読みます。`ps` は set-user-ID root なので、他のユーザーのプロセスも読めます(libproc の `proc_pid_rusage` は一般ユーザーには自分のプロセスの分しか返しません)。メモリは RSS です
+- macOS のネットワーク: 「ネットワークの使用量を測る」がオンのときだけ、`nettop` でプロセスごとの累計バイト数を読み、前回との差を使用量にします。累計が減ることがあるので、減った分は 0 にします(Vitals と同じ)
+- Windows: `NtQuerySystemInformation(SystemProcessInformation)` で、管理者権限なしに全プロセスを読みます。メモリはタスクマネージャーと同じプライベートワーキングセットで、アイドルプロセス(PID 0)は除きます
+- Windows のネットワーク: 測りません。プロセスごとの通信量を得る ETW や `GetPerTcpConnectionEStats` は、管理者権限が要るためです
 
 ### 一覧の作り方
 
-`monitor.rs` が、プロセスごとに直近 60 回分の値を持ちます(`stats.rs` のリングバッファー)。
+プロセスごとに直近 60 回分の値を持ちます。
 
 - 並び順: 選んだ指標の 60 回分の合計が大きい順。上位 20 件を表示します
 - 終了したプロセス: 値が欠けたまま残し、60 回分がすべて欠けたら消します。表示は斜体で薄くします
 - 同じ PID で名前が変わった、または CPU 時間が減ったときは、PID が使い回された別のプロセスとして測り直します
-- グラフの高さ(`format.rs`): CPU は 1 コアで 1 段、メモリは 512 MB で 1 段、ネットワークは 1 MB/秒で 1 段です。1 段を超えた分は濃い色で重ね、4 段で頭打ちにします(Vitals と同じ描き方です)。メモリもどの行も同じ尺度で比べられるよう固定の量にしています
-- メモリの対数表示: メニューの「メモリを対数で表示」をオンにすると、メモリのグラフは段を重ねずに、16 MB から 16 GB までを 1 段の高さに対数で割り付けます。2 倍になるごとに高さの 1/10 ずつ上がり、512 MB でちょうど半分です。16 MB 以下は描かず、16 GB 以上は 1 段で頭打ちになります。段を重ねると、1 段を超えたプロセスはどれも満杯の帯になり、濃淡の差でしか見分けられないためです。数 GB を使うプロセスが並ぶ環境でも、大きいプロセス同士を見分けられるようにするためです。見出しは「メモリ(対数)」になります。設定は macOS では `UserDefaults` の `logMemoryScale`、Windows では `HKEY_CURRENT_USER\Software\myaku` の `MemoryScale` に残します
+- グラフの高さ: CPU は 1 コア、メモリは 512 MB、ネットワークは 1 MB/秒で 1 段です。1 段を超えた分は濃い色で重ね、4 段で頭打ちにします(Vitals と同じ)。メモリも、どの行も同じ尺度で比べられるよう固定の量にしています
+- メモリの対数表示(「メモリを対数で表示」): 段を重ねずに、16 MB から 16 GB を 1 段の高さに対数で割り付けます(512 MB でちょうど半分)。段を重ねる表示では 1 段を超えたプロセスがどれも満杯の帯になり、数 GB 級のプロセス同士を見分けにくいためです。見出しは「メモリ(対数)」になります。設定は macOS では `UserDefaults` の `logMemoryScale`、Windows では `HKEY_CURRENT_USER\Software\myaku` の `MemoryScale` に残します
 
 ### 画面に表示し続ける
 
 メニューの「画面に表示し続ける」をオンにすると、一覧はフォーカスが移っても閉じず、ほかのウィンドウより手前に出たままになります。オンのまま終了すると、次の起動で開き直します。閉じるボタンで閉じるとオフになります。
 
-- macOS: メニューの中の一覧とは別に、`NSPanel` を作って同じ `ContentView` を入れます(`PinnedWindow.swift`)。`.nonactivatingPanel` なので、クリックしても手前のアプリからフォーカスを奪いません。レベルは `.floating` です。`collectionBehavior` に `.canJoinAllSpaces` を指定しているので、操作スペースを切り替えても付いてきます。位置は `setFrameAutosaveName` で `UserDefaults` に残り、オンかオフかは `keepListOnScreen` に残します。一覧はメニューかこのウィンドウのどちらかが開いている間だけ更新します
-- Windows: 新しいウィンドウは作らず、フライアウトそのものを開いたままにします(`flyout.rs` の `pinned`)。フォーカスが移ったときと `Esc` では閉じなくなります。見出しの矢印の右に閉じるボタンが加わり、見出しのボタン以外の部分をドラッグすると動きます(`WM_NCHITTEST` で `HTCAPTION` を返す)。動かした位置は `HKEY_CURRENT_USER\Software\myaku` の `PinnedX`・`PinnedY` に物理ピクセルで残し、オンかオフかは同じキーの `KeepOnScreen` に残します。起動時に開くときはフォーカスを奪いません
-- 次に開くとき、残した位置がモニターの取り外しや解像度の変更で画面の外にあれば、いちばん近い画面の作業領域の内側に戻します(`place.rs`)。一度も動かしていなければ、フライアウトと同じくアイコンの近くに開きます
+- macOS: メニューとは別の `NSPanel` に同じ `ContentView` を入れます。クリックしても手前のアプリからフォーカスを奪わず(`.nonactivatingPanel`)、操作スペースを切り替えても付いてきます。オンかオフかは `UserDefaults` の `keepListOnScreen` に残します。一覧はメニューかこのウィンドウが開いている間だけ更新します
+- Windows: フライアウトそのものを開いたままにし、フォーカスが移ったときと `Esc` では閉じません。見出しに閉じるボタンが加わり、見出しのボタン以外をドラッグすると動きます。位置は `HKEY_CURRENT_USER\Software\myaku` の `PinnedX`・`PinnedY` に物理ピクセルで、オンかオフかは `KeepOnScreen` に残します。起動時に開くときはフォーカスを奪いません
+- 残した位置がモニターの取り外しなどで画面の外にあれば、いちばん近い画面の作業領域の内側に戻します(`place.rs`)。一度も動かしていなければ、アイコンの近くに開きます
 
 ## 開発に必要なもの
 
@@ -89,14 +88,11 @@ myaku/macos/build.sh        # myaku/macos/myaku.app ができる
 open myaku/macos/myaku.app
 ```
 
-`build.sh` は、ライブラリを静的ライブラリ(`libmyaku.a`)としてビルドし、UniFFI で Swift のバインディングを書き出し、
-Swift のアプリをリンクして `.app` にまとめます。バインディング(`macos/Sources/Myaku/Generated/`)と C のヘッダー
-(`macos/Sources/myakuFFI/myakuFFI.h`)は生成物で、コミットしません。アプリのアイコンは、ビルドしたアプリ自身に
-`--iconset` で書き出させ、`iconutil` で `.icns` にします。絵は Windows 版と同じ `art.rs` のものです。
+`build.sh` はライブラリを静的ライブラリとしてビルドし、UniFFI で Swift のバインディングを書き出し、アプリをリンクして `.app` にまとめます。バインディング(`macos/Sources/Myaku/Generated/`)と C のヘッダー(`macos/Sources/myakuFFI/myakuFFI.h`)は生成物なので、コミットしません。`.icns` の絵は Windows 版と同じ `art.rs` のものです。
 
-macOS 26 以降では、`.icns` ではなく Liquid Glass のアイコンを使います。元は Icon Composer のデータ `macos/AppIcon.icon` で、背景の色と、前景の層(緑の脈の線)を分けて持っています。光沢や透け感は OS が付けるので、絵には描き込んでいません。`build.sh` は、これを `actool` で変換した `macos/Assets.car` をアプリに入れます。`Info.plist` の `CFBundleIconName` がこれを指し、macOS 26 より前の OS では `CFBundleIconFile` の `.icns` が使われます。`actool` は Xcode にしかないので、コマンドラインツールだけでもビルドできるよう、変換した結果をコミットしてあります。
+macOS 26 以降は Icon Composer のデータ `macos/AppIcon.icon` から作る Liquid Glass のアイコンを使います(それより前の OS は `.icns`)。光沢や透け感は OS が付けるので、絵には描き込みません。`actool` は Xcode にしかないため、変換した `macos/Assets.car` をコミットしてあります。
 
-層の SVG は `art.rs` の座標を 1024 倍して手で書き写したものです(角丸の枠と余白はありません)。図柄を変えるときは、`art.rs` と層の SVG の両方を直してください。座標と線の太さが `art.rs` と合っているかは、`art.rs` のテストが確かめます。`AppIcon.icon` を変えたら、Xcode 26 以降が入った Mac で次を実行し、できた `Assets.car` を差し替えてコミットします。`actool` には絶対パスを渡します。相対パスはシェルのカレントディレクトリでなく別の場所を基準に解決されることがあるためです。
+層の SVG は `art.rs` の座標を 1024 倍して書き写したものです。図柄を変えるときは両方を直してください(座標と線の太さが合っているかは `art.rs` のテストが確かめます)。`AppIcon.icon` を変えたら、Xcode 26 以降の Mac で次を実行して `Assets.car` を差し替えます。`actool` には絶対パスを渡してください。相対パスはカレントディレクトリとは別の場所を基準に解決されることがあります。
 
 ```sh
 cd myaku/macos
@@ -153,9 +149,7 @@ cargo test --features ffi
 
 ## Pull Request のビルド
 
-`myaku/` を変更する Pull Request では、GitHub Actions(`.github/workflows/myaku.yml`)が Windows 版と macOS 版をビルドし、
-Windows 版が成功するとインストーラへのダウンロードリンクを Pull Request にコメントします。macOS 版も成功していれば、
-`.dmg`(Apple シリコン用)へのリンクも並べます。
+`myaku/` を変更する Pull Request では、`.github/workflows/myaku.yml` が両 OS 版をビルドし、成功した版のインストーラと `.dmg`(Apple シリコン用)へのリンクを Pull Request にコメントします。
 
 ## リリース
 
@@ -175,48 +169,28 @@ macOS 版は Apple シリコン用だけをビルドし、Intel Mac 用と unive
 
 ```
 myaku/
-├── build.rs            # アプリケーションマニフェストと exe のアイコンの埋め込み(Windows)
-├── myaku.manifest      # DPI 対応などの宣言
-├── installer/
-│   └── installer.nsi   # Windows インストーラ(NSIS)
+├── build.rs            # マニフェストと exe のアイコンの埋め込み(Windows)
+├── installer/          # Windows インストーラ(NSIS)
 ├── macos/              # macOS 版
 │   ├── build.sh        # ライブラリ・バインディング・アプリをビルドし、myaku.app にまとめる
-│   ├── Info.plist      # アプリのバンドルの情報。build.sh がバージョンを埋める
-│   ├── AppIcon.icon/   # macOS 26 以降の Liquid Glass のアイコン(Icon Composer のデータ)
-│   ├── Assets.car      # AppIcon.icon を actool で変換したもの。build.sh がアプリに入れる
-│   ├── Package.swift
+│   ├── AppIcon.icon/   # macOS 26 以降のアイコン(Icon Composer)
+│   ├── Assets.car      # AppIcon.icon を actool で変換したもの
 │   └── Sources/
-│       ├── myakuFFI/   # バインディングの C 側(build.sh が書くヘッダーと、静的ライブラリを指す module.modulemap)
-│       └── Myaku/
-│           ├── AppDelegate.swift  # メニューバーのアイコンとメニュー
-│           ├── Model.swift        # 一覧の状態。メニューか画面に表示し続ける一覧が開いている間だけ更新する
-│           ├── PinnedWindow.swift # 画面に表示し続ける一覧のウィンドウ
-│           ├── ContentView.swift  # 一覧(SwiftUI)
-│           ├── Sparkline.swift    # グラフ
-│           ├── Autostart.swift    # ログイン時の起動(SMAppService)
-│           └── Icon.swift         # build.sh が使う .iconset の書き出し
+│       ├── myakuFFI/   # バインディングの C 側
+│       └── Myaku/      # SwiftUI の一覧、メニューバー、PinnedWindow など
 └── src/
     ├── main.rs         # Windows アプリの入口。win/ と合わせて bin になる
-    ├── lib.rs          # win/ 以外のモジュールをまとめたライブラリ。OS に依存しない
-    ├── stats.rs        # 60 回分のリングバッファー
-    ├── sample.rs       # 1 回分の読み取り結果の型
-    ├── monitor.rs      # プロセスごとの履歴と、一覧の行
-    ├── format.rs       # 表示する値の書式と、グラフの高さ
-    ├── place.rs        # 動かしたウィンドウを開き直す位置
-    ├── resource.rs     # 並べる基準(CPU・メモリ・ネットワーク)
+    ├── lib.rs          # win/ 以外をまとめたライブラリ。OS に依存しない
+    ├── monitor.rs      # プロセスごとの履歴と一覧の行(stats.rs のリングバッファー)
+    ├── format.rs       # 表示する値の書式とグラフの高さ
     ├── runner.rs       # 1 秒ごとに読むスレッド
-    ├── mac_sample.rs   # ps と nettop の実行と、出力の解析
-    ├── win_sample.rs   # SystemProcessInformation の一覧の解析
-    ├── art.rs          # アイコンの絵(ピクセル)
-    ├── icon_res.rs     # exe に埋め込むアイコンのリソース(.res)。build.rs が使う
-    ├── ffi.rs          # macOS 版が呼ぶ入口(UniFFI)。feature `ffi` のときだけビルドされる
-    ├── bin/uniffi-bindgen-swift.rs # ffi.rs から Swift のバインディングを書き出すツール(feature `ffi-bindgen`)
-    └── win/            # Win32 に触れる部分。Windows でだけビルドされる
-        ├── app.rs      # 常駐部分: 隠しウィンドウ、メッセージループ、通知領域のアイコンとメニュー
-        ├── flyout.rs   # 一覧のウィンドウ(Direct2D・DirectWrite、DWM の背景)
-        ├── sampler.rs  # NtQuerySystemInformation の呼び出し
-        ├── theme.rs    # ライト・ダーク、アクセントカラー、Windows のビルド番号
-        ├── settings.rs # 次の起動に残す設定(HKCU の Software\myaku)
-        ├── icon.rs     # 通知領域のアイコン
-        └── autostart.rs # サインイン時の起動(HKCU の Run キー)
+    ├── mac_sample.rs   # ps と nettop の実行と解析
+    ├── win_sample.rs   # SystemProcessInformation の解析
+    ├── art.rs          # アイコンの絵
+    ├── ffi.rs          # macOS 版が呼ぶ入口(UniFFI、feature `ffi`)
+    ├── bin/uniffi-bindgen-swift.rs # Swift のバインディングを書き出す(feature `ffi-bindgen`)
+    └── win/            # Win32 に触れる部分(Windows でだけビルド)
+        ├── app.rs      # 隠しウィンドウ、メッセージループ、通知領域
+        ├── flyout.rs   # 一覧のウィンドウ(Direct2D・DirectWrite)
+        └── settings.rs # 次の起動に残す設定(HKCU の Software\myaku)
 ```

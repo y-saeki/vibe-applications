@@ -4,7 +4,7 @@ Mail Crew をビルド・変更するための情報です。使い方やイン�
 
 Mail Crew は SwiftUI の macOS アプリです。Gmail との通信、ログイン、メール本文の解析とサニタイズは Rust のクレート（`core/`）が受け持ち、アプリは UniFFI のバインディングを通してそれを呼びます。画面に出すこと、ブラウザやファイルを開くことは Swift の側（`MailCrew/`）が受け持ちます。
 
-配布対象は macOS（Apple Silicon）だけで、GitHub Actions でビルドします。0.7 までは Tauri で作ったアプリを macOS と Windows に配布していました。0.8 でこのアプリに置き換え、Windows 版の配布はやめました。`core/` の Windows 向けのコード（資格情報マネージャーへの保存など）は、Windows のアプリを作るときのために残しています。
+配布対象は macOS（Apple Silicon）だけで、GitHub Actions でビルドします。`core/` の Windows 向けのコード（資格情報マネージャーへの保存など）は、Windows のアプリを作るときのために残しています。
 
 ## 開発に必要なもの
 
@@ -28,9 +28,9 @@ open MailCrew.xcodeproj   # Xcode で開き、⌘R で実行、⌘U でテスト
 
 ふだんは、pull したら Xcode で ⌘R を押すだけです。
 
-- スキームのビルド前の処理が `core/swift/build.sh` を呼び、Rust のライブラリとバインディングを作ります。Rust 側が変わっていなければ、cargo も `build.sh` も何もしないので、数秒で終わります。
+- スキームのビルド前の処理が `core/swift/build.sh` を呼び、Rust のライブラリとバインディングを作ります。Rust 側が変わっていなければ数秒で終わります。
 - Xcode から呼ばれるときは PATH に cargo がないので、`build.sh` は `~/.cargo/bin` を足し、それでもなければ `rustup which cargo` で探します。Homebrew の rustup は cargo を PATH に置かないためです。
-- スキームのビルド前の処理は、失敗してもビルドを止めません。そこで、`build.sh` が失敗したときは出力を `core/target/xcode-build.failed` に残します。続くアプリのターゲットの最初のビルド フェーズ（Check the Rust build）が、それをビルドのエラーとして出します。
+- ビルド前の処理は失敗してもビルドを止めません。そのため `build.sh` は失敗の出力を `core/target/xcode-build.failed` に残し、アプリのターゲットの最初のビルド フェーズ（Check the Rust build）がそれをエラーとして出します。
 - `build.sh` は、生成したバインディングのうち中身が変わったファイルだけを書き換えます。同じ中身で書き直すと、毎回パッケージがビルドし直されるためです。
 - `MailCrew/` と `MailCrewTests/` は同期フォルダ（Xcode 16 の synchronized folders）です。Swift のファイルを足したり消したりしても、`xcodegen generate` は要りません。
 
@@ -41,13 +41,11 @@ xcodebuild build -project MailCrew.xcodeproj -scheme MailCrew -configuration Rel
   -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData
 ```
 
-アプリは `build/DerivedData/Build/Products/Release/Mail Crew.app` にできます。CI はこれと「アプリケーション」フォルダへのリンクを `hdiutil` でディスクイメージ（`Mail Crew_<version>_aarch64.dmg`）にまとめます。名前は Tauri 版のディスクイメージと同じ形にしています。Release に添付すると、ファイル名の空白は GitHub が `.` に置き換えます。
+アプリは `build/DerivedData/Build/Products/Release/Mail Crew.app` にできます。CI はこれと「アプリケーション」フォルダへのリンクを `hdiutil` でディスクイメージ（`Mail Crew_<version>_aarch64.dmg`。Tauri 版と同じ名前の形）にまとめます。Release に添付すると、ファイル名の空白は GitHub が `.` に置き換えます。
 
-アプリの名前は「Mail Crew」で、`project.yml` の `PRODUCT_NAME` と `CFBundleDisplayName` がこれを決めます。ディレクトリ名、クレートの名前、バンドル識別子（`com.ysaeki.mailcrew`）、Release のタグ（`mailcrew-v<version>`）は `mailcrew` のままです。
+アプリの名前（「Mail Crew」）は `project.yml` の `PRODUCT_NAME` と `CFBundleDisplayName` が決めます。識別子として使う所は `mailcrew` のままです。
 
-アイコンは Icon Composer のデータ `MailCrew/AppIcon.icon` です。白い封筒の後ろに、シアンから紫へ色の移るカードが 3 枚、扇のように重なります。手前の封筒と 3 枚のカードを別々の層で持ち、光沢や透け感は描き込まずに macOS 26 の Liquid Glass に任せています。Xcode に入っている Icon Composer で開いて編集できます。層は 1024 × 1024 の SVG（`Assets/`）で、カードはどれも封筒と同じ大きさです。1 枚ごとに同じ距離だけ右上へずらし、同じ角度だけ傾けています。
-
-ビルドでは `actool` がこれを `Assets.car`（macOS 26 以降）と `AppIcon.icns`（それより前の macOS）に変換し、`Info.plist` の `CFBundleIconName` と `CFBundleIconFile` がそれぞれを指します。変換はビルドのたびに Xcode が行うので、変換の結果はコミットしません。
+アイコンは Icon Composer のデータ `MailCrew/AppIcon.icon` で、Xcode に入っている Icon Composer で編集します。白い封筒と、その後ろに扇のように重なる 3 枚のカードを別々の層（1024 × 1024 の SVG、`Assets/`）で持ちます。光沢や透け感は描き込まず、macOS 26 の Liquid Glass に任せます。ビルドのたびに `actool` が `Assets.car`（macOS 26 以降）と `AppIcon.icns`（それより前）に変換するので、変換の結果はコミットしません。
 
 ## 検証コマンド
 
@@ -70,104 +68,90 @@ xcodebuild test -project MailCrew.xcodeproj -scheme MailCrew -destination 'platf
 | 場所 | 役割 |
 |---|---|
 | `core/src/auth.rs` | Google へのログイン（OAuth 2.0、ループバックのリダイレクトと PKCE）、トークンの取得と更新 |
-| `core/src/credentials.rs` | アカウント情報の保存先（macOS は設定フォルダの `accounts.json`、Windows は資格情報マネージャー）と、以前のバージョンの保存の形からの移し替え |
+| `core/src/credentials.rs` | アカウント情報の保存と、以前の保存の形からの移し替え |
 | `core/src/accounts.rs` | ログイン中のアカウントの一覧と、全アカウントの受信トレイを 1 つの列にまとめる処理 |
-| `core/src/gmail.rs` | 1 アカウント分の Gmail API の呼び出し。受信トレイのスレッド、ラベル、ラベルの付け外し |
-| `core/src/views.rs` | カスタムビューの保存先（アプリの設定ディレクトリの `views.json`） |
-| `core/src/image_senders.rs` | 外部画像を常に表示する差出人の保存先（アプリの設定ディレクトリの `image-senders.json`） |
+| `core/src/gmail.rs` | 1 アカウント分の Gmail API の呼び出し |
+| `core/src/views.rs`、`image_senders.rs`、`preferences.rs` | カスタムビュー、画像を常に表示する差出人、設定の保存（設定ディレクトリの `views.json`、`image-senders.json`、`preferences.json`） |
 | `core/src/card.rs` | スレッドから 1 枚のカードに載せる内容を組み立てる |
-| `core/src/mime.rs` | Gmail が返す MIME 構造の読み取り。本文の選択、文字コード（宣言がないか誤っているときは推測する）、RFC 2047 のヘッダー |
-| `core/src/sanitize.rs` | HTML 本文のサニタイズ（ammonia）と、埋め込み画像の `cid:` を `data:` URL に置き換える処理 |
-| `core/src/attachments.rs` | 添付ファイルの書き出し。保存するファイル名、上書きしない書き出し先、開いてよい種類 |
+| `core/src/mime.rs` | MIME 構造の読み取り。本文の選択、文字コード、RFC 2047 のヘッダー |
+| `core/src/sanitize.rs` | HTML 本文のサニタイズ（ammonia）と、`cid:` の `data:` URL への置き換え |
+| `core/src/attachments.rs` | 添付ファイルの書き出し。ファイル名、上書きしない書き出し先、開いてよい種類 |
 | `core/src/service.rs` | アプリができることの一覧（`Core`）。バインディングはここを呼ぶ |
 | `core/src/links.rs` | アプリの外で開いてよいリンク（http、https、mailto） |
-| `core/src/authres.rs` | Gmail が付けた `Authentication-Results` ヘッダーから、SPF・DKIM・DMARC の結果を読み取る |
-| `core/src/bimi.rs` | BIMI のレコードとマーク証明書（VMC・CMC）の検証。ロゴは証明書から取り出す |
-| `core/bimi-roots/` | マーク証明書の検証に使うルート証明書 |
-| `core/src/preferences.rs` | 設定の保存先（アプリの設定ディレクトリの `preferences.json`）。いまは BIMI のロゴを表示するかどうかだけ |
-| `core/src/ffi.rs` | アプリが Swift から呼ぶためのバインディング（UniFFI） |
+| `core/src/authres.rs` | Gmail が付けた `Authentication-Results` から SPF・DKIM・DMARC を読む |
+| `core/src/bimi.rs`、`core/bimi-roots/` | BIMI のレコードとマーク証明書（VMC・CMC）の検証と、そのルート証明書 |
+| `core/src/ffi.rs` | Swift から呼ぶためのバインディング（UniFFI） |
 | `core/swift/` | `core/` を Swift から使うためのパッケージ（`MailCrewCore`）と、そのテスト |
 | `project.yml` | Xcode プロジェクトの定義（XcodeGen）と、アプリのバージョン |
-| `MailCrew/AppModel.swift` | アプリの状態。どの画面を出すか、ログイン、受信トレイの取得と失敗の扱い、ビュー、設定。`MailCrew` を呼ぶのはここだけ |
-| `MailCrew/SignInView.swift`、`InboxView.swift`、`CardView.swift` | 画面。ログイン、サイドバーとカードの列と列の終わり、カード |
-| `MailCrew/PullToRefresh.swift` | 引っ張って再読み込み。指の状態と引っ張った量の判定と、すき間に出す表示 |
-| `MailCrew/SettingsView.swift` | 設定のウィンドウ。アカウント、ビュー、画像を常に表示する差出人、BIMI |
-| `MailCrew/CardToolbar.swift` | カードの下のボタンの行。タグの一覧と、添付ファイルの一覧 |
+| `MailCrew/AppModel.swift` | アプリの状態。`MailCrew`（Rust 側）を呼ぶのはここだけ |
+| `MailCrew/SignInView.swift`、`InboxView.swift`、`CardView.swift`、`CardToolbar.swift` | 画面。ログイン、サイドバーとカードの列、カード、カードの下のボタンの行 |
+| `MailCrew/PullToRefresh.swift` | 引っ張って再読み込み |
+| `MailCrew/SettingsView.swift` | 設定のウィンドウ（⌘,） |
 | `MailCrew/TrustRow.swift` | 件名の下の検証結果と、BIMI のロゴを描く WKWebView |
-| `MailCrew/MessageFrame.swift` | HTML 本文を表示するときの決まり。文書と CSP、`WKContentRuleList` のルール、遷移の判定、テキスト本文のリンク |
-| `MailCrew/MessageWebView.swift` | HTML 本文の WKWebView。高さと縮小の計算、リンクを外で開く処理 |
+| `MailCrew/MessageFrame.swift`、`MessageWebView.swift` | HTML 本文の表示。文書と CSP、`WKContentRuleList`、遷移の判定、テキスト本文のリンク、高さと縮小 |
 | `MailCrewTests/` | アプリの単体テスト |
 
 ### Rust の中身と Swift からの呼び出し
 
-`core/` は、画面に関わらない処理をまとめたライブラリのクレート（`mailcrew-core`）です。入口は `Core`（`core/src/service.rs`）です。ブラウザを開く、ファイルを OS に渡す、ダウンロード フォルダを探すといった OS の機能だけは、アプリが受け持ちます。たとえばログインは、`start_sign_in` が待ち受けのポートと同意画面の URL を用意し、アプリがその URL をブラウザで開いてから `finish_sign_in` を待ちます。
+`core/` は画面に関わらない処理をまとめたクレート（`mailcrew-core`）で、入口は `Core` です。ブラウザを開く、ファイルを OS に渡す、ダウンロード フォルダを探すといった OS の機能だけはアプリが受け持ちます。たとえばログインでは、`startSignIn` が返す `SignIn` の `url()` をアプリがブラウザで開き、`finish()` を待ちます。
 
-設定ファイル（`views.json`、`image-senders.json`、`preferences.json`）を置くディレクトリは `Core::new` に渡します。アプリは、Tauri 版と同じ `~/Library/Application Support/com.ysaeki.mailcrew` を渡します。そのため、Tauri 版の設定がそのまま引き継がれます。アカウント情報（`accounts.json`）もここに置きます。0.8.0 まではキーチェーンに入れていて、初回の起動でここに移します。
+設定ファイルとアカウント情報（`accounts.json`）を置くディレクトリは `Core::new` に渡します。アプリは Tauri 版と同じ `~/Library/Application Support/com.ysaeki.mailcrew` を渡し、Tauri 版の設定をそのまま引き継ぎます。
 
-アプリは `core/src/ffi.rs` を通して `Core` を呼びます。これは `ffi` フィーチャーを付けたときだけビルドされ、[UniFFI](https://mozilla.github.io/uniffi-rs/) が Swift のバインディングを生成します。
+`core/src/ffi.rs` は `ffi` フィーチャーを付けたときだけビルドされ、[UniFFI](https://mozilla.github.io/uniffi-rs/) が Swift のバインディングを生成します。
 
-- `MailCrew` が `Core` にあたるオブジェクトです。メソッドは Swift の `async throws` になり、処理は Rust 側で持つ Tokio のランタイムで動きます。失敗は `MailCrewError` で返ります。
-- ログインは `startSignIn` が返す `SignIn` の `url()` をブラウザで開き、`finish()` を待ちます。
-- 受け渡す型（カード、本文、添付ファイルなど）は `ffi.rs` の中で別に定義し、Rust の型から変換します。添付ファイルの取得元やメールの差出人のように、Rust の中でだけ使う値は Swift に渡しません。
+- `MailCrew` が `Core` にあたるオブジェクトです。メソッドは Swift の `async throws` になり、Rust 側で持つ Tokio のランタイムで動きます。失敗は `MailCrewError` で返ります。
+- 受け渡す型は `ffi.rs` の中で別に定義し、Rust の型から変換します。添付ファイルの取得元やメールの差出人のように、Rust の中でだけ使う値は Swift に渡しません。
 
-`core/swift/build.sh` は、`core/` を Apple Silicon 向けの静的ライブラリ（`libmailcrew_core.a`）としてビルドし、そこから C のヘッダーと Swift のソースを生成します。生成したファイルはコミットしません。`core/swift/Package.swift` はそれらを `MailCrewCore` というライブラリにまとめます。
-
-`core/` のバージョンは `0.0.0` のままです。単独では配布しないためで、リリースのバージョンは `project.yml` が決めます。
+`core/swift/build.sh` は `core/` を Apple Silicon 向けの静的ライブラリ（`libmailcrew_core.a`）としてビルドし、C のヘッダーと Swift のソースを生成します。生成したファイルはコミットしません。`core/` のバージョンは `0.0.0` のままです。単独では配布しないためで、リリースのバージョンは `project.yml` が決めます。
 
 ### アプリ
 
-アプリは `project.yml` から XcodeGen で Xcode のプロジェクトを作ります。プロジェクトの形式は、同期フォルダを使うために `xcode16_0` にしています。`MailCrewCore`（`core/swift/`）をローカルのパッケージとして使い、`build.sh` が作った `libmailcrew_core.a` をリンクします。Apple Silicon 向けだけで、対応する macOS は 14 以降です。`build.sh` は Rust のライブラリも同じ macOS 14 向けにビルドします。
-
-バンドル識別子は Tauri 版と同じ `com.ysaeki.mailcrew` です。証明書では署名せず、Tauri 版と同じくアドホック署名でビルドします。
+プロジェクトの形式は、同期フォルダを使うために `xcode16_0` にしています。Apple Silicon 向けだけで、対応する macOS は 14 以降です。`build.sh` も Rust のライブラリを macOS 14 向けにビルドします。バンドル識別子は `com.ysaeki.mailcrew` で、証明書では署名せずアドホック署名でビルドします。
 
 `MailCrewCore` の `View` と `Label` は、SwiftUI の同じ名前の型と衝突します。そのため画面のファイルは `MailCrewCore` を読み込まず、Rust 側を呼ぶのは `AppModel` だけにしています。画面が使う型（`Card` など）には、`AppModel.swift` で別名を付けています。
 
-設定は、macOS のほかのアプリと同じく、別のウィンドウ（⌘,）で開きます。Tauri 版では、受信トレイと同じウィンドウの中に出していました。
-
 ### 引っ張って再読み込み
 
-列を先頭のカードより右へ引っ張り、指を離すと再読み込みします（`PullToRefresh.swift`）。引っ張りとして扱うのは、列が先頭のカードの位置にあるときに始まり、最初に右へ動いた操作だけです。指の状態はスクロールのイベントの `phase`（`began`、`changed`、`ended`、`cancelled`）で分かります。`phase` のないマウスのホイールは数えません。古いメールから勢いよく戻ってきて先頭を越えても、その操作はほかの位置で始まっているので、跳ね返るだけです。
+列を先頭のカードより右へ引っ張って離すと再読み込みします。引っ張りとして扱うのは、先頭のカードの位置で始まり、最初に右へ動いた操作だけです。指の状態はスクロールのイベントの `phase` で見て、`phase` のないマウスのホイールは数えません。古いメールから勢いよく戻って先頭を越えても、跳ね返るだけです。
 
-`NSScrollView` の端のバウンスは、指をどれだけ動かしても数十ポイントで止まり、引っ張るには短すぎます。そのため、引っ張っている間は、イベントのモニター（`NSEvent.addLocalMonitorForEvents`）がスクロールのイベントを `NSScrollView` に渡さず、カードを自分でずらします。ずらす量は指の動いた量から決め、最初は指にほぼついていき、784 ポイントに近づくほど遅くなります。`began` と `ended` のイベントは `NSScrollView` にも渡します。始まりを見たまま終わりを見ないと、`NSScrollView` が操作の途中だと思い続けるためです。引っ張ったあとの慣性のイベント（`momentumPhase` があるもの）も渡しません。指を左へ戻して先頭のカードの位置を越えると、その先は列が普通にスクロールします。
-
-カードの位置を決めるときは、クリップ ビューの `bounds.origin.x` に `contentInsets.left` を足します。サイドバーは列の上に浮いていて、`NSScrollView` はサイドバーの下まで広がります。そのため、内容にはサイドバーの幅の余白が付き、先頭のカードの位置でも `bounds.origin.x` はその幅だけマイナスになります。
-
-336 ポイント以上引っ張ったところで指を離すと再読み込みし、届く前に戻したときは何もしません。引っ張っている間は、開いたすき間に矢印と「引っ張って再読み込み」を出します。矢印は SF Symbols の `arrow.clockwise` ではなく、`ReloadArrow` で描いています。`arrow.clockwise` は矢じりが円からはみ出していて、枠の中心が円の中心からずれます。そのため、回すと軸がぶれて見えます。言葉は、すき間が言葉の幅より広くなってから出します。336 ポイントに届くと、塗りつぶした矢印と「離すと再読み込み」をアクセントの色で出し、トラックパッドを振動させます（`NSHapticFeedbackManager`）。戻して届かなくなったときも、弱く振動させます。離して再読み込みが始まると、すき間を 120 ポイント開けたまま「読み込み中」を出し、終わったら閉じます。
+- `NSScrollView` の端のバウンスは数十ポイントで止まり、引っ張るには短すぎます。そのため引っ張っている間は、イベントのモニターがスクロールのイベント（慣性のイベントも）を `NSScrollView` に渡さず、カードを自分でずらします。ずらす量は 784 ポイントに近づくほど遅くなります。
+- `began` と `ended` は `NSScrollView` にも渡します。始まりだけを見せると、`NSScrollView` が操作の途中だと思い続けるためです。
+- カードの位置はクリップ ビューの `bounds.origin.x` に `contentInsets.left` を足して求めます。列の上にサイドバーが浮いているため、先頭のカードの位置でも `bounds.origin.x` はサイドバーの幅だけマイナスになります。
+- 336 ポイント以上引っ張って離すと再読み込みします。届くとアクセントの色の表示に変えてトラックパッドを振動させ（`NSHapticFeedbackManager`）、戻して届かなくなったときも弱く振動させます。再読み込みの間はすき間を 120 ポイント開けたままにします。
+- 矢印は SF Symbols の `arrow.clockwise` ではなく `ReloadArrow` で描きます。`arrow.clockwise` は枠の中心が円の中心からずれていて、回すと軸がぶれて見えるためです。
 
 ### ログインとアカウント情報
 
-OAuth クライアントは利用者が自分の Google Cloud プロジェクトで作ったものを使い、配布物には何も埋め込みません。ログインは「インストール型アプリの OAuth 2.0」の流れです。`127.0.0.1` の空いているポートで待ち受け、既定のブラウザで同意画面を開き、戻ってきたリダイレクトから認可コードを受け取ります。PKCE（S256）と `state` を使い、5 分で待ち受けをやめます。スコープは `gmail.modify` の 1 つです。
+OAuth クライアントは利用者が自分の Google Cloud プロジェクトで作ったものを使い、配布物には何も埋め込みません。ログインは「インストール型アプリの OAuth 2.0」の流れで、`127.0.0.1` の空いているポートで待ち受けます。PKCE（S256）と `state` を使い、5 分で待ち受けをやめます。スコープは `gmail.modify` の 1 つです。
 
-クライアント ID、クライアント シークレット、リフレッシュトークン、メールアドレスは、アカウントごとに 1 つの JSON にまとめます。保存先は OS で異なります。
+クライアント ID、クライアント シークレット、リフレッシュトークン、メールアドレスは、アカウントごとに 1 つの JSON にまとめます。
 
-- macOS: 全アカウントの JSON を配列にして、設定フォルダ（`~/Library/Application Support/com.ysaeki.mailcrew/`）の `accounts.json` に入れます。ファイルは権限 0600 で作り、隣に書いてから置き換えるので、途中で落ちても前の内容が残ります。暗号化はしません。Thunderbird もマスターパスワードがなければ、ログイン情報を同じプロファイルにある鍵で暗号化するだけなので、守り方はほぼ同じです。
-- Windows（今は配布していません）: 資格情報マネージャーに入れます（サービス名 `com.ysaeki.mailcrew`）。資格情報マネージャーは 1 項目を 2,560 バイトまでに制限しています。全アカウントをまとめると数アカウントで超えるので、アカウントごとに `google-account:<メールアドレス>` という項目に入れます。資格情報ストアには保存した項目の一覧を問い合わせられないため、メールアドレスを追加した順に並べた一覧を `accounts` という別の項目に入れます。
+- macOS: 全アカウント分を配列にして、設定フォルダの `accounts.json` に入れます。権限 0600 で作り、隣に書いてから置き換えるので、途中で落ちても前の内容が残ります。暗号化はしません（マスターパスワードのない Thunderbird とほぼ同じ守り方です）。
+- Windows（今は配布していません）: 資格情報マネージャー（サービス名 `com.ysaeki.mailcrew`）に入れます。1 項目 2,560 バイトの制限があるので、アカウントごとに `google-account:<メールアドレス>` に入れます。項目の一覧は問い合わせられないため、追加した順のメールアドレスの一覧を `accounts` に入れます。
 
-macOS をキーチェーンにしないのは、配布物を Apple が発行した証明書で署名していないからです。キーチェーンは、更新したアプリが項目を初めて読むときに確認を出します。Apple が発行していない証明書の署名は cdhash で区別されるので（Apple が公開している securityd のソース）、ビルドが変わるたびに別のアプリとみなされ、自分で作った証明書で署名しても毎回パスワードを求められます。Developer ID で署名するようになったら、キーチェーンに戻すかを考え直します。
+macOS でキーチェーンを使わないのは、Apple が発行した証明書で署名していないからです。Apple が発行していない証明書の署名は cdhash で区別されるので、自分で作った証明書で署名しても、更新のたびにキーチェーンがパスワードを求めます。Developer ID で署名するようになったら、キーチェーンに戻すかを考え直します。
 
-古い形からの移し替えは起動時に行います。macOS は `accounts.json` がなければキーチェーンを読みます。0.4 から 0.8.0 は `all-accounts` という 1 つの項目に、0.3 までは Windows と同じ形で入れていました。見つかったアカウントを `accounts.json` に書いてから、読んだ項目を消します。キーチェーンが削除を断った項目は残しますが、`accounts.json` ができたあとは読みません。キーチェーンを読むときに 1 回だけ確認が出ます。アカウントを全部外しても `accounts.json` は空の配列として残るので、キーチェーンを読み直すことはありません。0.1 までのバージョンは 1 アカウントを `google-account` に入れていました。Windows で `accounts` がなく `google-account` があれば、新しい形へ移して古い項目を消します。
+古い保存の形からの移し替えは起動時に行います。macOS で `accounts.json` がなければ、キーチェーンの `all-accounts`（0.4〜0.8.0）か Windows と同じ形の項目（0.3 まで）を読み、`accounts.json` に書いてから消します。このとき確認が 1 回だけ出ます。消せなかった項目は残りますが、`accounts.json` ができたあとは読みません。アカウントを全部外しても `accounts.json` は空の配列として残ります。Windows では `accounts` がなく 0.1 までの `google-account` があれば、新しい形へ移して消します。
 
-設定からアカウントを追加するとき、クライアント ID とシークレットを空欄のままにすると、Rust 側は最初のアカウントのクライアントを使います。クライアントは Swift の側に渡しません。
+設定からアカウントを追加するとき、クライアント ID とシークレットが空欄なら、Rust 側は最初のアカウントのクライアントを使います。クライアントは Swift の側に渡しません。
 
-アクセストークンはアカウントごとにメモリにだけ持ち、期限の 1 分前か、API が 401 を返したときに取り直します。Google があるアカウントのリフレッシュトークンを受け付けなくなる（`invalid_grant`）と、そのアカウントの保存した情報を消し、アプリには `SignedOut` を返します。アプリはそのアカウントのカードを外し、ほかのアカウントが残っていれば受信トレイのまま知らせを出し、残っていなければログイン画面に戻ります。
+アクセストークンはアカウントごとにメモリにだけ持ち、期限の 1 分前か、API が 401 を返したときに取り直します。Google がリフレッシュトークンを受け付けなくなる（`invalid_grant`）と、そのアカウントの情報を消して `SignedOut` を返します。アプリはそのアカウントのカードを外し、ほかのアカウントが残っていれば知らせを出し、残っていなければログイン画面に戻ります。
 
 ### 受信トレイとボタン
 
-`list_inbox` は、対象のアカウント（ビューで選んだもの。「受信トレイ」と「あとで読む」のタブなら全アカウント）ごとに `threads.list`（50 件。ビューに検索条件があれば `q` に渡す）で並びを取り、各スレッドを `threads.get`（`format=metadata`、`From` と `Subject` のヘッダーだけ）で 8 件ずつ並行して取ります。アカウントどうしは並行して取り、全アカウントのカードを日時の新しい順に並べて 50 件に切ります。各アカウントの新しい 50 件をそろえてから切るので、全体の新しい 50 件が漏れません。`threads.list` の `labelIds` は、「あとで読む」のタブなら `SetAside` ラベル、それ以外のタブなら `INBOX` です。`SetAside` ラベルがまだないアカウントは、ラベルを作らずに空の一覧を返します。カードには下書きを除いた最新の 1 通の送信者、件名、日時と、スレッドの既読やスターの状態を載せ、どのアカウントのスレッドかを `account` に持たせます。
+`list_inbox` は、対象のアカウント（ビューで選んだもの。「受信トレイ」と「あとで読む」のタブなら全アカウント）ごとに、`threads.list`（50 件。ビューの検索条件は `q` に渡す）で並びを取ります。続いて各スレッドを `threads.get`（`format=metadata`、`From` と `Subject` だけ）で 8 件ずつ並行して取ります。アカウントどうしも並行して取り、全アカウントのカードを新しい順に並べて 50 件に切ります。各アカウントの新しい 50 件をそろえてから切るので、全体の新しい 50 件が漏れません。`labelIds` は「あとで読む」のタブなら `SetAside`、それ以外は `INBOX` です。`SetAside` ラベルがないアカウントは、ラベルを作らずに空の一覧を返します。カードには下書きを除いた最新の 1 通の送信者・件名・日時と、スレッドの既読やスターの状態、どのアカウントのスレッドか（`account`）を載せます。
 
-本文と添付ファイルの一覧は、カードが画面に近づいたときにアプリが `get_message` で取ります。Rust 側は `messages.get`（`format=full`）で 1 通を取り、本文を選んでサニタイズして返します。取るまでのカードにはスニペットが出ます。取った本文はアカウントごとに 200 通までメモリに持ちます。
+本文と添付ファイルの一覧は、カードが画面に近づいたときにアプリが `get_message`（`messages.get`、`format=full`）で取ります。取るまではスニペットを出し、取った本文はアカウントごとに 200 通までメモリに持ちます。
 
-Gmail API の上限は、1 ユーザーあたり 1 分に 6,000 単位です（[Usage limits](https://developers.google.com/workspace/gmail/api/reference/quota)）。`threads.get` は `format=full` だと 120 単位を使うので、50 件のスレッドを本文ごと取ると、それだけで上限を超えます。`format=metadata` なら 40 単位なので、一覧の読み込みは `threads.list` の 10 単位と合わせて 2,010 単位です。本文の `messages.get`（`format=full`）は 1 通 60 単位で、画面に近づいたカードの分だけかかります。
+Gmail API の上限は 1 ユーザーあたり 1 分に 6,000 単位です（[Usage limits](https://developers.google.com/workspace/gmail/api/reference/quota)）。`threads.get` は `format=full` だと 120 単位で、50 件を本文ごと取るとそれだけで上限を超えます。`format=metadata` なら 40 単位なので、一覧の読み込みは `threads.list` の 10 単位と合わせて 2,010 単位です。本文の `messages.get` は 1 通 60 単位です。
 
-さらにアカウントごとに、取得したスレッドのカードを `threads.list` が返す `historyId` と一緒にメモリに持ちます。再読み込みやビューの切り替えで `threads.get` を呼ぶのは、`historyId` が変わったスレッドだけです。持つのは 1 アカウントあたり 1,000 件までで、超えたら直近の一覧にないものを捨てます。
+アカウントごとに、取ったカードを `historyId` と一緒にメモリに持ち（1 アカウント 1,000 件まで。超えたら直近の一覧にないものを捨てる）、`threads.get` は `historyId` が変わったスレッドにだけ呼びます。
 
-Google が上限を理由に断ったとき（429、または理由が `rateLimitExceeded` や `userRateLimitExceeded` の 403）は、上の Usage limits のページが勧めるとおり、1、2、4 秒と倍に延ばした間（それぞれ最大 1 秒を足し、32 秒で頭打ち）を置いて、同じリクエストを 6 回まで送り直します。待つ時間は合わせて 1 分を少し超えます。それでも断られたら、少し待ってから再読み込みするよう知らせます。
+上限で断られたとき（429、または理由が `rateLimitExceeded` か `userRateLimitExceeded` の 403）は、Usage limits のページが勧めるとおり、1、2、4 秒と倍に延ばした間（それぞれ最大 1 秒を足し、32 秒で頭打ち）を置いて 6 回まで送り直します。それでも断られたら、少し待ってから再読み込みするよう知らせます。
 
-一部のアカウントだけが失敗したときは、ほかのアカウントのカードと、失敗したアカウントとその理由（`failures`）を一緒に返します。アプリは理由を知らせに出します。
+一部のアカウントだけが失敗したときは、ほかのアカウントのカードと、失敗したアカウントとその理由（`failures`）を一緒に返し、アプリが知らせに出します。
 
-ボタンの操作はカードの `account` のアカウントに送ります。まとめて完了はアカウントごとに `archive` を呼びます。一部のアカウントだけが失敗したときは、受信トレイを読み込み直してから理由を知らせます。タグの一覧には、カードと同じアカウントのラベルが並びます。
-
-ボタンを押すと、カードを読み込んだときのメッセージ ID を対象に `messages.batchModify` を呼びます。スレッド単位の `threads.modify` を使わないのは、カードを表示している間に届いた返信まで受信トレイから外さないためです。
+ボタンの操作はカードの `account` に送ります。まとめて完了はアカウントごとに `archive` を呼び、一部が失敗したら受信トレイを読み込み直してから知らせます。タグの一覧には、カードと同じアカウントのラベルが並びます。ボタンは、カードを読み込んだときのメッセージ ID に `messages.batchModify` を呼びます。`threads.modify` を使うと、表示中に届いた返信まで受信トレイから外れるためです。
 
 | ボタン | 付けるラベル | 外すラベル |
 |---|---|---|
@@ -177,27 +161,22 @@ Google が上限を理由に断ったとき（429、または理由が `rateLimi
 | スター（付ける） | 表示中の 1 通に `STARRED` | なし |
 | スター（外す） | なし | スレッドの全メッセージから `STARRED` |
 
-「あとで読む」のタブでは、カードに「あとで読む」のボタンを出しません。アプリは `archive` と `apply_label` に、カードを読み込んだタブの `mailbox`（`inbox` か `setAside`）を渡します。
-
-アプリはボタンを押した時点でカードを消し、Rust 側が失敗を返したら元の位置に戻します。
+「あとで読む」のタブではカードに「あとで読む」のボタンを出しません。アプリは `archive` と `apply_label` に、カードを読み込んだタブの `mailbox`（`inbox` か `setAside`）を渡します。ボタンを押した時点でカードを消し、Rust 側が失敗を返したら元の位置に戻します。
 
 ### 添付ファイルと埋め込み画像
 
-添付ファイルの一覧に載るのは、ファイル名があるパートのうち、HTML 本文が `cid:` で表示している画像を除いたものです。以前は `Content-Disposition: inline` で `Content-ID` があるパートを一律に除いていましたが、本文が表示しない画像まで見えなくなるので、本文が実際に参照しているかで分けています。一覧の各項目はメッセージの中のパート ID（`partId`）で区別します。
+添付ファイルの一覧に載るのは、ファイル名があるパートのうち、HTML 本文が `cid:` で表示している画像を除いたものです。`Content-Disposition: inline` で一律に除くと、本文が表示しない画像まで見えなくなるため、本文が実際に参照しているかで分けます。各項目はパート ID（`partId`）で区別します。
 
-埋め込み画像は `get_message` の中で取ります。HTML 本文が `cid:` で参照する `image/*` のパートを、`messages.attachments.get`（1 回 20 単位）で取り、`data:` URL にしてサニタイズのときに `src` と `background` を置き換えます。Gmail が本文と一緒に中身を返したパートは、追加の呼び出しなしで使います。取るのは 1 通につき 20 枚、合わせて 5 MB までで、それを超える画像と、取れなかった画像は表示しません。取れなかった画像があるときは、本文をメモリに残さず、次にカードを表示したときに取り直します。本文の CSP は前から `img-src data:` を許しているので、ネットワークへの読み込みは増えず、開いたことは送り主に伝わりません。
+埋め込み画像は `get_message` の中で、HTML 本文が `cid:` で参照する `image/*` のパートを `messages.attachments.get`（1 回 20 単位）で取り、`data:` URL にしてサニタイズのときに `src` と `background` を置き換えます。本文と一緒に中身が返ったパートは追加で呼びません。1 通につき 20 枚、合わせて 5 MB までで、超えた画像と取れなかった画像は表示しません。取れなかった画像があれば本文をメモリに残さず、次に表示したときに取り直します。
 
-添付ファイルを開くとき（`open_attachment`）と保存するとき（`save_attachment`）は、Rust 側がメモリにある本文から添付ファイルを探し、`messages.attachments.get`（20 単位）で中身を取ります。ファイル名は `attachments.rs` の `safe_file_name` で、パスの区切りや OS が受け付けない文字を `_` にし、先頭と末尾の `.` と空白を取り除いてから使います。末尾の `.` や空白は Windows がエラーを出さずに取り除くので、残すと拡張子が変わってしまいます。
+添付ファイルを開くとき（`open_attachment`）と保存するとき（`save_attachment`）は、Rust 側がメモリにある本文から添付ファイルを探して中身を取ります。ファイル名は `safe_file_name` で、パスの区切りや OS が受け付けない文字を `_` にし、先頭と末尾の `.` と空白を取り除きます。末尾の `.` や空白は Windows がエラーを出さずに取り除くので、残すと拡張子が変わるためです。
 
-- 開く: 一時ディレクトリの `mailcrew-attachments/<乱数>/` に書き出し、アプリが `NSWorkspace` で OS の選ぶアプリに渡します。このディレクトリは起動のたびに消します。開けるのは、拡張子が `attachments.rs` の `OPENABLE` にある種類（文書、画像、音声、動画）だけです。開いたときに何が起きるかは拡張子で決まり、拡張子は送り主が決められるためです。プログラム、スクリプト、ショートカット、インストーラ、アーカイブ、HTML や SVG、マクロ付きの Office 文書は、アプリに「開く」を出さず、Rust 側も断ります。
-- 保存: ダウンロード フォルダに書き出します。同じ名前のファイルがあれば `名前 (2).pdf` のように番号を付け、既存のファイルは上書きしません。
+- 開く: 一時ディレクトリの `mailcrew-attachments/<乱数>/` に書き出し、アプリが `NSWorkspace` で OS に渡します。このディレクトリは起動のたびに消します。開けるのは `OPENABLE` にある拡張子だけです（理由と除く種類は `mailcrew/CLAUDE.md`）。
+- 保存: ダウンロード フォルダに書き出します。同じ名前があれば `名前 (2).pdf` のように番号を付け、上書きしません。
 
 ### 本文の文字コード
 
-パートのヘッダーにある `charset` は、Gmail API が返すバイト列の文字コードと一致するとは限りません。
-
-- Gmail API が本文を UTF-8 に変換して返したのに、ヘッダーは元の `ISO-2022-JP` のまま、ということがあります。実際のメールで確認しました。ヘッダーどおり ISO-2022-JP として読むと、日本語がすべて置換文字（�）になります。
-- 送信者の側で、パートのヘッダーに文字コードがない、`us-ascii` と書いてある、ブラウザが知らない名前（`cp932` など）を使っている、といったメールもあります。
+パートのヘッダーの `charset` は、Gmail API が返すバイト列の文字コードと一致するとは限りません。Gmail API が UTF-8 に変換して返したのにヘッダーは `ISO-2022-JP` のまま、ということがあり、ヘッダーどおりに読むと日本語がすべて置換文字になります。文字コードの宣言がない、`us-ascii` と書いてある、ブラウザが知らない名前（`cp932` など）を使う、といったメールもあります。
 
 そのため `mime.rs` の `decode_text` は次の順に試し、エラーなく読めた最初のものを使います。
 
@@ -213,53 +192,49 @@ Google が上限を理由に断ったとき（429、または理由が `rateLimi
 
 HTML 本文は 2 段階で守ります。
 
-1. Rust 側（`sanitize.rs`）で、実行や送信につながるもの（`script`、イベントハンドラ、`form`、`iframe`、`object`、`embed`、`meta`、`base`、`link`、`svg`、`javascript:` のリンク、相対 URL）を取り除きます。メールのレイアウトに要る `style` 要素と `style` 属性、表組みの属性は残します。外部画像を読み込むかどうかも、ここで判定します。埋め込み画像の `cid:` は `data:` URL に置き換え、取っていない画像の `cid:` は取り除きます。
+1. Rust 側（`sanitize.rs`）で、実行や送信につながるもの（`script`、イベントハンドラ、`form`、`iframe`、`object`、`embed`、`meta`、`base`、`link`、`svg`、`javascript:` のリンク、相対 URL）を取り除きます。レイアウトに要る `style` 要素と `style` 属性、表組みの属性は残します。外部画像を読み込むかどうかもここで判定し、取っていない画像の `cid:` は取り除きます。
 2. アプリ側（`MessageFrame.swift`、`MessageWebView.swift`）で、残りを WKWebView に入れます。
 
 WKWebView には次の決まりがあります。
 
-- `WKWebpagePreferences.allowsContentJavaScript` を切るので、メールの中のスクリプトは動きません。高さを測るスクリプトはアプリが入れるもので、メールとは別のコンテンツワールドで動きます。
-- 文書には専用の Content-Security-Policy（`default-src 'none'; style-src 'unsafe-inline'; img-src data:`）と `no-referrer` を付けます。それに加えて `WKContentRuleList` で、文書（`about:`）と `data:` 以外の読み込みをすべて止めます。「表示する」を押したときと、差出人が「画像を常に表示する差出人」にあるときは、`img-src` に `https:` と `http:` を加え、http と https の画像だけを通すルールに替えて読み込み直します。CSP とルールのどちらか一方だけでも外部の読み込みは止まります。ルールの正規表現には `|` が使えないので、許す URL は 1 つずつ別のルールにしています。
-- WebView が読み込んでよいのは、アプリが `loadHTMLString` で渡した文書（`about:blank`）だけです。ほかの遷移はすべて止めます。クリックしたリンクのうち、`is_openable_link`（Rust 側）が通した http、https、mailto だけを既定のアプリで開きます。新しいウィンドウは作りません。
-- Force Touch のリンクのプレビューは、リンク先を読み込むので切っています。データストアは保存しないもの（`nonPersistent()`）を使い、許可した画像が送った Cookie はアプリを終了すると消えます。
-- WebView はスクロールしません。スクロールのイベントはすべてカードの本文に渡し、本文の高さに合わせて WebView を伸ばします。横方向には何もスクロールせず、カードより幅の広いメールは CSS の `zoom` で縮めて収めます。カードの上で横にスワイプしても、カードの中ではなくカードの列が動きます。高さは本文の最後に置いた目印の位置で測るので、メールが `html` や `body` に `height: 100%` を付けていても WebView ほど高くなりません。
+- `allowsContentJavaScript` を切ります。高さを測るスクリプトはアプリのもので、別のコンテンツワールドで動きます。
+- 文書には CSP（`default-src 'none'; style-src 'unsafe-inline'; img-src data:`）と `no-referrer` を付け、さらに `WKContentRuleList` で文書（`about:`）と `data:` 以外の読み込みを止めます。どちらか一方だけでも外部の読み込みは止まります。画像を許可したときは、`img-src` に `https:` と `http:` を加え、http と https の画像だけを通すルールに替えて読み込み直します。ルールの正規表現には `|` が使えないので、許す URL は 1 つずつ別のルールにします。
+- 読み込んでよいのはアプリが `loadHTMLString` で渡した文書（`about:blank`）だけで、ほかの遷移はすべて止めます。クリックしたリンクは `is_openable_link` が通した http、https、mailto だけを既定のアプリで開きます。新しいウィンドウは作りません。
+- Force Touch のリンクのプレビューはリンク先を読み込むので切ります。データストアは `nonPersistent()` で、許可した画像が送った Cookie はアプリの終了で消えます。
+- WebView はスクロールしません。スクロールのイベントはカードの本文に渡し、WebView を本文の高さまで伸ばします。カードより幅の広いメールは CSS の `zoom` で縮め、横にはスクロールさせません。高さは本文の最後に置いた目印の位置で測ります。`html` や `body` に `height: 100%` があっても高くなりすぎないようにするためです。
 
 ### 画像を常に表示する差出人
 
-「この差出人は常に表示」で覚えるのは、カードの差出人のメールアドレスです。Gmail の Web 版も画像を表示するかどうかを差出人のアドレスごとに覚えます。ドメインごとにしないのは、`gmail.com` のように大勢が使うドメインでは、1 人を許可すると同じドメインの全員の画像が読み込まれるためです。アドレスは小文字にそろえて比べ、アプリの設定ディレクトリの `image-senders.json` に保存します。一覧はアカウントごとに分けず、全アカウントで共有します。
+「この差出人は常に表示」は差出人のメールアドレスごとに覚えます（Gmail の Web 版と同じ）。ドメインごとにすると、`gmail.com` のようなドメインでは 1 人の許可で全員の画像が読み込まれるためです。アドレスは小文字にそろえて比べ、全アカウントで 1 つの一覧を共有します。
 
-`From` ヘッダーは送り主が自由に書けるので、許可したアドレスを名乗るメールでも画像が読み込まれます。画像を読み込むかどうかを決めるときは、SPF や DKIM の結果を見ていません。名乗ったメールで画像が読み込まれても、送り主に伝わるのは開封したことと IP アドレスで、スクリプトが動かないことは変わりません。
+`From` は送り主が自由に書けるので、許可したアドレスを名乗るメールでも画像は読み込まれます。画像の判定では SPF や DKIM を見ません。その場合に送り主に伝わるのは開封したことと IP アドレスで、スクリプトは動きません。
 
 ### 送信元の検証と BIMI
 
-件名の下には 5 つの検証結果を並べます。SPF・DKIM・DMARC は Gmail の判定を、BIMI と VMC は Mail Crew が自分で確かめた結果を示します。
+件名の下には 5 つの検証結果を並べます。SPF・DKIM・DMARC は Gmail の判定、BIMI と VMC は Mail Crew が自分で確かめた結果です。
 
-SPF・DKIM・DMARC は `get_message` で取ったメッセージの `Authentication-Results` ヘッダー（RFC 8601）から読みます。このヘッダーは送り主も書けるので、読むのはいちばん上の 1 つだけです。受け取ったサーバーはこのヘッダーを先頭に追加するので、いちばん上が Gmail の付けたものになります。そのうえで、認証サービスの識別子が `mx.google.com` のときだけ読みます。DKIM の署名が複数あるときは、1 つでも合格していれば合格とします。
+SPF・DKIM・DMARC は `Authentication-Results` ヘッダー（RFC 8601）から読みます。このヘッダーは送り主も書けるので、受け取ったサーバーが先頭に追加したいちばん上の 1 つだけを、認証サービスの識別子が `mx.google.com` のときだけ読みます。DKIM の署名が複数あれば、1 つでも合格なら合格とします。
 
-BIMI は `get_brand` で確かめます。アプリは本文を取ったあと、Gmail の DMARC の判定が `pass` のときだけこれを呼びます。それ以外のときは、呼ばずに「DMARC の条件を満たさないため確認していません」と出します。Rust 側はメモリにある本文を使うので、Gmail API の使用量は増えません。手順は draft-brand-indicators-for-message-identification-15 の 7 章と、draft-fetch-validation-vmc-wchuang-12 に沿っています。
+BIMI は `get_brand` で確かめます。アプリは Gmail の DMARC の判定が `pass` のときだけこれを呼び、それ以外は「DMARC の条件を満たさないため確認していません」と出します。Rust 側はメモリにある本文を使うので、Gmail API の使用量は増えません。手順は draft-brand-indicators-for-message-identification-15 の 7 章と、draft-fetch-validation-vmc-wchuang-12 に沿っています。
 
-1. Gmail の DMARC の判定が `pass` で、`From` のアドレスが 1 つだけのメールに限ります。そのうえで差出人のドメインの DMARC レコードを DNS で引き、ポリシーが `reject` か、`pct=100` の `quarantine` であることを確かめます。
-2. `default._bimi.<ドメイン>` の BIMI レコードを引き、なければ組織ドメイン（Public Suffix List で決める）のものを引きます。`lps=` があれば、ローカルパートから作ったセレクタのレコードも引きます。`BIMI-Selector` ヘッダーは読みません。仕様はこのヘッダーが DKIM の署名に含まれていることを求めていますが、Gmail の判定からは署名の対象が分からないためです。
-3. レコードの `a=` にある証明書を HTTPS で取り、BIMI のルート証明書までの連鎖、有効期間、証明書と発行元の CA にある BIMI の拡張鍵用途（1.3.6.1.5.5.7.3.31）、証明書が示す CRL での失効、SAN にレコードのドメインがあることを確かめます。
-4. ロゴは証明書の logotype 拡張に埋め込まれた SVG です。`l=` の SVG は取りに行きません。証明書のない BIMI レコードでは、ロゴを表示しません。
+1. `From` のアドレスが 1 つだけのメールに限ります。差出人のドメインの DMARC レコードを引き、ポリシーが `reject` か、`pct=100` の `quarantine` であることを確かめます。
+2. `default._bimi.<ドメイン>` の BIMI レコードを引き、なければ組織ドメイン（Public Suffix List で決める）のものを引きます。`lps=` があれば、ローカルパートから作ったセレクタのレコードも引きます。`BIMI-Selector` ヘッダーは読みません。仕様はこのヘッダーが DKIM の署名に含まれることを求めていますが、Gmail の判定からは署名の対象が分からないためです。
+3. `a=` の証明書を HTTPS で取り、BIMI のルート証明書までの連鎖、有効期間、証明書と発行元の CA の BIMI の拡張鍵用途（1.3.6.1.5.5.7.3.31）、CRL での失効、SAN にレコードのドメインがあることを確かめます。
+4. ロゴは証明書の logotype 拡張に埋め込まれた SVG です。`l=` の SVG は取りに行かず、証明書のない BIMI レコードではロゴを出しません。
 
-証明書の `subject:markType` が `Registered Mark` か `Government Mark` なら VMC、それ以外なら CMC と表示します。Certificate Transparency の証明は確かめていません。
+`subject:markType` が `Registered Mark` か `Government Mark` なら VMC、それ以外なら CMC と表示します。Certificate Transparency の証明は確かめていません。
 
-ロゴは `data:` URL でアプリに渡します。アプリはそれを WKWebView の `<img>` で描きます。AppKit のドキュメントには、`NSImage(data:)` が読める形式として SVG が挙がっていないためです。`<img>` に読み込んだ SVG では、スクリプトも外部の読み込みも動きません。この WKWebView は本文と同じく JavaScript を切り、`WKContentRuleList` と CSP で、自分の文書と `data:` のほかは何も読み込ませません（`TrustRow.swift` の `LogoFrame`）。`data:image/svg+xml` で始まらない URL はロゴとして扱いません。設定で BIMI がオフなら、件名の下には SPF・DKIM・DMARC だけを出します。
+ロゴは `data:` URL でアプリに渡し、アプリは WKWebView の `<img>` で描きます（`TrustRow.swift` の `LogoFrame`）。AppKit のドキュメントには、`NSImage(data:)` が読める形式として SVG が挙がっていないためです。この WKWebView も本文と同じく JavaScript を切り、`WKContentRuleList` と CSP で自分の文書と `data:` のほかは読み込ませません。`data:image/svg+xml` で始まらない URL はロゴとして扱いません。設定で BIMI がオフなら、件名の下には SPF・DKIM・DMARC だけを出し、Rust 側は DNS にも証明書のサーバーにも問い合わせません。
 
-結果は差出人のアドレスごとに、証明書の検証結果は URL ごとに、1 時間メモリに持ちます。DNS が答えなかったときと、証明書や CRL を取れなかったときは結果を持たず、次に同じ差出人のカードを表示したときに確かめ直します。設定で BIMI をオフにすると、Rust 側は DNS にも証明書のサーバーにも問い合わせません。
+結果は差出人のアドレスごとに、証明書の検証結果は URL ごとに、1 時間メモリに持ちます。DNS が答えなかったときと、証明書や CRL を取れなかったときは持たず、次に表示したときに確かめ直します。
 
-ルート証明書は、AuthIndicators Working Group が [Mark Certificate Issuer Information](https://bimigroup.org/vmc-issuers/) に載せている認証局のものを `core/bimi-roots/` に置いています。一覧にある DigiCert、Entrust、GlobalSign と、SSL.com の ECC と RSA の 2 つで、合わせて 5 つです。一覧が変わったら、このディレクトリの PEM と `bimi.rs` の `ROOTS` を合わせて変えます。
+ルート証明書は、AuthIndicators Working Group の [Mark Certificate Issuer Information](https://bimigroup.org/vmc-issuers/) にある DigiCert、Entrust、GlobalSign と、SSL.com の ECC と RSA の 5 つを `core/bimi-roots/` に置いています。一覧が変わったら、このディレクトリの PEM と `bimi.rs` の `ROOTS` を合わせて変えます。
 
 ## Pull Request のビルド
 
-`mailcrew/` を変更する Pull Request では、GitHub Actions が配布用のディスクイメージを作ります。成功すると、成果物へのダウンロードリンクを Pull Request にコメントします。push のたびに新しいコメントを投稿し、前回までのコメントは outdated として畳みます。
-
-リンク先のダウンロードには GitHub へのログインが必要です。成果物には保持期限があり、過ぎるとリンクは無効になります（期限はコメントに書かれます）。
+`mailcrew/` を変更する Pull Request では、GitHub Actions が配布用のディスクイメージを作り、成功すると成果物へのダウンロードリンクをコメントします。push のたびに新しいコメントを投稿し、前のコメントは outdated として畳みます。ダウンロードには GitHub へのログインが必要で、保持期限（コメントに書かれます）を過ぎるとリンクは無効になります。
 
 ## テスト
-
-手元と CI で走るものは次のとおりです。
 
 | 対象 | 実行 | 場所 |
 |---|---|---|
@@ -267,16 +242,16 @@ BIMI は `get_brand` で確かめます。アプリは本文を取ったあと�
 | Swift から Rust を呼ぶ部分 | `swift test`（`core/swift/`） | `core/swift/Tests/` |
 | アプリ | `xcodebuild test` | `MailCrewTests/` |
 
-`cargo test` が確かめるのは、ネットワークを使わない部分です。PKCE とリダイレクトの読み取り（`auth.rs`）、アカウントの一覧の更新と旧形式の読み取り（`credentials.rs`）、複数アカウントのカードを新しい順に並べて切る処理（`accounts.rs`）、ビューの保存と読み込み（`views.rs`）、画像を常に表示する差出人の保存と読み込み（`image_senders.rs`）、MIME の解析と文字コード（ISO-2022-JP、Shift_JIS を含む）、文字コードの宣言がないか誤っているときの推測、RFC 2047 のヘッダー（`mime.rs`）、サニタイズで消えるものと残るもの、埋め込み画像の置き換え（`sanitize.rs`）、添付ファイルの一覧と埋め込み画像の見分け（`mime.rs`、`card.rs`）、保存するファイル名、上書きしない書き出し、開いてよい種類（`attachments.rs`）、スレッドからカードへの変換、メッセージから本文への変換（`card.rs`）、上限で断られたときの判定と待ち時間（`gmail.rs`）、開いてよいリンク（`links.rs`）、Gmail の検証結果の読み取り（`authres.rs`）、DMARC のポリシーと BIMI レコードの判定、テスト用に作ったマーク証明書の検証（`bimi.rs`）、設定の保存と読み込み（`preferences.rs`）、アプリに渡すエラーと型の変換（`ffi.rs`）を見ます。
+- `cargo test` は、ネットワークを使わない部分を確かめます。`accounts.json` の保存と読み出し、権限が 0600 になることもここで見ます。
+- `swift test` は、生成したバインディングを通して Swift から Rust を呼べること、Rust のエラーが `MailCrewError` として届くことを確かめます。Google とキーチェーンには触れません。
+- アプリのテストは、`AppModel` を Rust 側の代わり（`MailCrewTests/FakeCore.swift`）につなぎ、Rust 側に何を頼んだかを確かめます。`MessageWebViewTests` だけは本物の WKWebView に本文を入れ、この Mac の上に立てた HTTP サーバーに届いた読み込みを数えます。許可するまで何も届かないこと、許可すると画像だけが届くこと、スクリプトが動かないこと、高さと縮小を確かめます。
 
-`swift test` は、生成したバインディングを通して Swift から Rust を呼べることを確かめます。ビューと画像を常に表示する差出人と設定の保存と読み込み、開いてよいリンクの判定、Rust のエラーが `MailCrewError` として届くことを見ます。Google とキーチェーンには触れません。
-
-アプリのテストは、`AppModel` を Rust 側の代わり（`MailCrewTests/FakeCore.swift`）につないで確かめます。起動時にどの画面を出すか、全アカウントの受信トレイを取ること、答えなかったアカウントの知らせ、Google が受け付けなくなったアカウントのカードを外すこと、最後のアカウントが外れたらログイン画面に戻ること、ログインが始められなかったときと中止したときの表示を見ます。カードの日付の書き方（`CardDate`）も確かめます。本文については、カードが見えたときにそのカードと前後 2 枚の本文を取ること、取れなかったら抜粋のまま次に見えたときに取り直すこと、外部画像の「表示する」と「この差出人は常に表示」、開くリンクの種類、CSP とルールと遷移の判定を見ます。カードのボタンについては、完了、タグ、あとで読む、スターがカードのアカウントとメッセージ ID を Rust 側に渡すこと、押すとカードがすぐ列から外れ、失敗すると元の場所に戻ること、列が空になると次を読み込むこと、新しいタグは作ってから付けること、スターが失敗すると元に戻ること、タグの一覧の絞り込みを見ます。検証結果と添付ファイル（`TrustAndAttachmentsTests`）については、SPF・DKIM・DMARC・BIMI・VMC の表示の言葉と色の種類、DMARC が `pass` のときだけカードのアカウントで `get_brand` を呼ぶこと、BIMI がオフなら何も問い合わせないこと、ロゴは `data:image/svg+xml` の URL だけを出すこと、ロゴの文書の CSP、添付ファイルの「開く」が開いてよい種類のときだけ Rust 側を呼び、書き出したファイルを OS に渡すこと、「保存」がダウンロード フォルダに書き、保存した名前を知らせること、失敗したときの知らせ、サイズの書き方を見ます。サイドバーと設定（`SidebarAndSettingsTests`）については、タブの並びと、タブごとに Rust 側に渡す取得の条件を見ます。あとで読むでは、あとで読むのメールを取ります。ビューでは、ビューのアカウントのうちログインしているものと、検索条件で取ります。アカウントがすべて外れたビューでは、何も取りません。空の列の言葉と列の終わりの言葉、まとめて完了がアカウントごとに 1 回ずつアーカイブしてから次を読み込むこと、一部や全部が失敗したときの扱いも見ます。設定では、アカウントの削除と、最後のアカウントを消したときにログイン画面に戻ることを見ます。追加が始められなかったときと中止したときの表示も見ます。ビューは、保存するときに名前と検索条件の前後の空白を除くこと、名前がないときの知らせ、表示中のビューを直したら取り直すこと、消したら受信トレイに戻ること、保存できなかったときを見ます。画像を常に表示する差出人の削除と、BIMI のオン・オフの保存、そのときの検証結果の出方も見ます。引っ張って再読み込み（`PullGestureTests`）では、先頭のカードの位置で始めて右へ動かし、336 ポイント以上引っ張ってから離したときだけ再読み込みすることを見ます。届く前に離したとき、戻してから離したとき、ほかの位置から始めた操作、左や縦に動き始めた操作、取り消された操作では再読み込みしないことも見ます。引っ張りが 784 ポイントに近づくほど遅くなることと、先頭のカードの位置を越えて戻すと列がスクロールに戻ることも見ます。サイドバーのある画面で SwiftUI の横スクロールの中から `NSScrollView` が見つかることと、先頭のカードの位置を 0 と読むことも確かめます。`MessageWebViewTests` は本物の WKWebView に本文を入れ、この Mac の上に立てた HTTP サーバーに届いた読み込みを数えます。許可するまで何も届かないこと、許可すると画像だけが届くこと、スクリプトが動かないこと、高さと縮小を確かめます。
+どの変更でどのテストを直すかは `mailcrew/CLAUDE.md` の表にあります。
 
 届かない範囲もあります。
 
 - 本物の Google とのやりとり。ログイン画面（`SignIn` はブラウザと Google を待つ。設定からの追加も同じ）、トークンの発行と更新、Gmail API の応答とエラー
-- キーチェーンからの移し替えとそのダイアログ、以前のバージョンからのログインの引き継ぎ（`accounts.json` の保存と読み出し、権限が 0600 になることは `cargo test` で見ます）
+- キーチェーンからの移し替えとそのダイアログ、以前のバージョンからのログインの引き継ぎ
 - 既定のブラウザやメールアプリでリンクが開くこと、添付ファイルが既定のアプリで開くこと、ダウンロード フォルダに保存されること
 - 本物の DNS や、証明書と CRL を置いたサーバーとのやりとり。DigiCert や Entrust が発行した本物のマーク証明書の検証。WebKit が描いたロゴ
 - 画面の見た目と、スクロールの動き（トラックパッドで引っ張ったときの動き、振動、再読み込みを含む）
@@ -301,18 +276,18 @@ BIMI は `get_brand` で確かめます。アプリは本文を取ったあと�
 
 ### CI
 
-`mailcrew/` を変更する Pull Request では、2 系統のジョブが同時に走ります。`rust checks (macos-latest / windows-latest)`（`core/` の `cargo fmt`、`clippy`、`cargo test`）と、`app (macos-latest)`（`core/swift/` のバインディングの生成と `swift test`、アプリの `xcodebuild test`、Release のビルドとディスクイメージの作成とアップロード）です。Windows で `core/` を確かめるのは、Windows 向けのコードをビルドできる状態に保つためです。
+`mailcrew/` を変更する Pull Request では、2 系統のジョブが同時に走ります。`rust checks (macos-latest / windows-latest)`（`core/` の `cargo fmt`、`clippy`、`cargo test`）と、`app (macos-latest)`（`swift test`、`xcodebuild test`、Release のビルドとディスクイメージの作成とアップロード）です。Windows で `core/` を確かめるのは、Windows 向けのコードをビルドできる状態に保つためです。
 
-バージョンの検査は `.github/workflows/mailcrew-version.yml` という別のワークフローです。ラベルの付け外しでも走る必要があり、`mailcrew.yml` に足すとビルドとテストまで走ってしまうためです。
+バージョンの検査は別のワークフロー `.github/workflows/mailcrew-version.yml` です。ラベルの付け外しでも走らせる必要があり、`mailcrew.yml` に足すとビルドとテストまで走ってしまうためです。
 
 ## バージョニングとリリース
 
 [セマンティック バージョニング](https://semver.org/lang/ja/)に従います。0.x の間は、ユーザーに見える機能の追加や挙動の変更で minor を、修正だけなら patch を上げます。
 
-バージョンの実体は `project.yml` の `MARKETING_VERSION` です。`CFBundleShortVersionString` と `CFBundleVersion` はこれに従います。
+バージョンの実体は `project.yml` の `MARKETING_VERSION` で、`CFBundleShortVersionString` と `CFBundleVersion` はこれに従います。
 
-`main` ブランチで `MARKETING_VERSION` が上がると、GitHub Actions が `mailcrew-v<version>` タグの Release を作り、ディスクイメージを添付します。上げずにマージした場合、タグが既に存在するため Release は作られません。
+`main` で `MARKETING_VERSION` が上がると、GitHub Actions が `mailcrew-v<version>` タグの Release を作り、ディスクイメージを添付します。上げずにマージすると、タグが既にあるので Release は作られません。
 
-上げ忘れは `mailcrew-version.yml` が Pull Request を赤くして止めます。バージョンが base ブランチと同じか古いときに落ちます。リリースしない変更（ドキュメントだけ、CI だけなど）には `no-release` ラベルを付けてください。
+上げ忘れは `mailcrew-version.yml` が止めます。バージョンが base ブランチと同じか古いと落ちます。リリースしない変更（ドキュメントだけ、CI だけなど）には `no-release` ラベルを付けてください。
 
-依存ライブラリの新しいバージョンは Dependabot が週に 1 回確かめ、見つかると Pull Request を作ります（設定は `.github/dependabot.yml`。対象は `core/` の Cargo）。この Pull Request には `no-release` ラベルが付き、ビルドとテストがすべて通ると `.github/workflows/dependabot-merge.yml` がマージします。手で確かめる項目は次にこのアプリを変更する Pull Request でまとめて確認します。
+依存ライブラリは Dependabot が週に 1 回確かめます（`.github/dependabot.yml`。対象は `core/` の Cargo）。流れはリポジトリの `CLAUDE.md` のとおりです。
