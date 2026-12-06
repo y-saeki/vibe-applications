@@ -2,15 +2,17 @@ name: yomiyasu update
 
 # The yomiyasu skill is vendored under .claude/skills/yomiyasu/ because cloud
 # sessions do not install plugins. This keeps the copy on upstream's latest
-# release tag by opening a pull request whenever a newer one appears; merging
-# it stays a manual step. Release tags rather than upstream's main, because main
-# moves several times a day and may carry half-finished work.
+# release tag by opening a pull request whenever a newer one appears, which
+# yomiyasu-merge.yml then merges once every check on it has passed. Release
+# tags rather than upstream's main, because main moves several times a day and
+# may carry half-finished work.
 #
 # A pull request opened with the default GITHUB_TOKEN does not trigger other
-# workflows, so the version checks never report on it. Setting the
-# YOMIYASU_UPDATE_TOKEN secret (a fine-grained token with contents and pull
-# requests write on this repository) opens it as that token's owner instead,
-# and the checks run as on any other pull request.
+# workflows, so neither the required version checks nor yomiyasu-merge.yml ever
+# run on it, and it can only be merged by hand. The owner's token opens it as
+# the owner instead: YOMIYASU_UPDATE_TOKEN when it is set, otherwise the
+# LESSONS_GITHUB_TOKEN that lessons.yml already uses for the same purpose (both
+# fine-grained, with contents and pull requests write on this repository).
 on:
   schedule:
     - cron: "17 0 * * 1"
@@ -33,12 +35,12 @@ jobs:
       pull-requests: write
     env:
       UPSTREAM: https://github.com/nanaism/yomiyasu
-      GH_TOKEN: ${{ secrets.YOMIYASU_UPDATE_TOKEN || github.token }}
+      GH_TOKEN: ${{ secrets.YOMIYASU_UPDATE_TOKEN || secrets.LESSONS_GITHUB_TOKEN || github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
-          token: ${{ secrets.YOMIYASU_UPDATE_TOKEN || github.token }}
+          token: ${{ secrets.YOMIYASU_UPDATE_TOKEN || secrets.LESSONS_GITHUB_TOKEN || github.token }}
       - name: Find the latest upstream release
         id: latest
         run: |

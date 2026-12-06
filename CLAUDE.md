@@ -229,7 +229,9 @@ install plugins, have it too. When the `yomiyasu:yomiyasu` plugin is also loaded
 one satisfies this rule. The copy follows upstream's release tags
 (https://github.com/nanaism/yomiyasu), and `.github/yomiyasu-version` records which one it
 is. `.github/workflows/yomiyasu-update.yml` checks weekly and opens a pull request when a
-newer tag appears; run it by hand to update sooner rather than editing the directory.
+newer tag appears, and `.github/workflows/yomiyasu-merge.yml` merges that pull request once
+every check on it passes and it changes nothing outside the vendored copy and its version
+file. Run the update by hand to update sooner rather than editing the directory.
 
 ## Link pull requests to the issue they close
 
@@ -253,9 +255,9 @@ issue gets no such line.
 
 Branching, committing, pushing and opening the pull request are part of carrying out the
 work here, not a further request to put to the user. What stays theirs is everything past
-that point: merging, closing a pull request, and deleting branches. (Two kinds of pull
-request are the exception, merged by a workflow: Dependabot's, as described above, and the
-lessons pull requests described below.)
+that point: merging, closing a pull request, and deleting branches. (Three kinds of pull
+request are the exception, merged by a workflow: Dependabot's and the yomiyasu updates, as
+described above, and the lessons pull requests described below.)
 
 ## A pull request you opened stays yours
 
@@ -303,7 +305,7 @@ concerned that pull request, or that the documentation already states, are left 
 `.github/workflows/lessons-merge.yml` merges that pull request without review when it changes
 nothing but existing `CLAUDE.md` and `DEVELOPMENT.md` files, stays within 80 added and 30
 deleted lines, and every other check on it passes. Anything else leaves it open, with the job
-red, for the owner to decide. This is the second exception to merging being the owner's call.
+red, for the owner to decide. This is the third exception to merging being the owner's call.
 
 The owner reads these pull requests after they merge. A lesson that was written down wrongly is
 corrected by an ordinary pull request that edits the documentation, and its own findings section
