@@ -19,6 +19,9 @@ final class ArticleBrowserModel: NSObject {
     /// along the bottom. Scrolling up, or reaching the top of the page,
     /// brings it back.
     private(set) var isScrollingDown = false
+    /// Whether the page has taken the whole screen with its own full-screen
+    /// button, such as a web comic viewer's.
+    private(set) var isPageFullScreen = false
     @ObservationIgnored private var lastOffset: CGFloat = 0
     @ObservationIgnored private var travel: CGFloat = 0
     /// How far a finger moves the page one way before the bar follows, so
@@ -57,6 +60,7 @@ final class ArticleBrowserModel: NSObject {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        webView.onPageFullScreenChange = { [weak self] in self?.isPageFullScreen = $0 }
         observations = [
             webView.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
                 MainActor.assumeIsolated { self?.didScroll(scrollView) }
@@ -131,8 +135,14 @@ extension ArticleBrowserModel: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         loadError = nil
-        // A new page starts with the bar in view.
+        // A new page starts with the bar in view, and out of the last one's
+        // full screen.
         isScrollingDown = false
+        (webView as? ArticleWebView)?.resetPageFullScreen()
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        (webView as? ArticleWebView)?.resetPageFullScreen()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -176,7 +186,7 @@ struct ArticleBrowserView: View {
     @State private var isFullScreen = false
     /// Whether the reader has put the bars away, so that a page that fills
     /// its window, such as a web comic viewer enlarged in place, has the whole
-    /// screen. Unlike a page's own full screen, WebKit plays no part: many
+    /// screen. Unlike a page's own full screen, the page plays no part: many
     /// viewers enlarge without asking for it.
     ///
     /// Only on iPhone Duo's inner display, where turning the screen or folding
@@ -184,6 +194,11 @@ struct ArticleBrowserView: View {
     /// only one, and the wish to read a page without the bars is rare.
     @State private var hidesBars = false
     @State private var screen = ScreenState()
+
+    /// Whether the bars are away, put there by the reader or by the page's
+    /// own full screen. Unlike the reader's, the page's holds when the screen
+    /// turns or folds: a swipe down ends it anywhere.
+    private var barsAway: Bool { hidesBars || model.isPageFullScreen }
     @Environment(ReadHistoryStore.self) private var readHistory
 
     init(entry: FeedItem) {
@@ -234,7 +249,7 @@ struct ArticleBrowserView: View {
     ///   viewport narrowed through `obscuredContentInsets`, pages came out wider
     ///   than the space left to them, or slid under the bar.
     private func pageEdges(layout: BarLayout) -> Edge.Set {
-        if hidesBars || layout == .fullScreen {
+        if barsAway || layout == .fullScreen {
             return .all
         }
         return layout == .side ? [.top, .bottom] : [.bottom, .horizontal]
@@ -248,7 +263,7 @@ struct ArticleBrowserView: View {
         WebViewContainer(webView: model.webView)
             .ignoresSafeArea(edges: pageEdges(layout: layout))
             .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
-            .background(EdgeOnlyPopGesture())
+            .background(EdgeOnlyPopGesture(isPopEnabled: !model.isPageFullScreen))
             .overlay(alignment: .top) {
                 // At the top of the page, which on iPhone Duo's outer display
                 // is the screen's top, above the empty navigation bar's slot.
@@ -282,23 +297,25 @@ struct ArticleBrowserView: View {
                 }
                 screen = state
             })
-            .onChange(of: hidesBars, initial: true) { model.extendsToBottomEdge(hidesBars) }
+            .onChange(of: barsAway, initial: true) { model.extendsToBottomEdge(barsAway) }
             .backButtonMoved(layout != .side)
-            .verticalBarDisabled(layout == .fullScreen || hidesBars)
+            .verticalBarDisabled(layout == .fullScreen || barsAway)
             // Only the vertical bar uses the navigation bar. Elsewhere every
             // button is in the bottom bar, and an empty bar at the top would
             // only push the page down, or on iPhone Duo leave a slot of its own.
-            .toolbar(layout != .side || hidesBars ? .hidden : .automatic, for: .navigationBar)
+            .toolbar(layout != .side || barsAway ? .hidden : .automatic, for: .navigationBar)
             // A bar along the bottom gets out of the way while the reader
             // scrolls down, uncovering the foot of the page and anything the
             // page keeps there. The vertical bar takes no height from the page.
             .toolbar(
-                hidesBars || (layout != .side && model.isScrollingDown) ? .hidden : .automatic,
+                barsAway || (layout != .side && model.isScrollingDown) ? .hidden : .automatic,
                 for: .bottomBar
             )
             .animation(.default, value: model.isScrollingDown)
-            .animation(.default, value: hidesBars)
-            .statusBarHidden(layout == .fullScreen || hidesBars)
+            .animation(.default, value: barsAway)
+            .statusBarHidden(layout == .fullScreen || barsAway)
+            // The home indicator fades while the page reads on its own.
+            .persistentSystemOverlays(model.isPageFullScreen ? .hidden : .automatic)
             .toolbar {
                 switch layout {
                 case .bottom, .fullScreen:
@@ -458,15 +475,32 @@ private struct WebViewContainer: UIViewRepresentable {
 
 /// The browser's web view. Its frame is where the page shows, so that apart
 /// from the bottom bar, which the page runs on under, nothing covers it.
-final class ArticleWebView: WKWebView {
+final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
+    /// Told when the page's own full screen starts or ends, whether the page
+    /// or the reader's swipe ended it.
+    var onPageFullScreenChange: ((Bool) -> Void)?
+    private(set) var isPageFullScreen = false
+    private lazy var dismissPan: UIPanGestureRecognizer = {
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(dismissPanChanged(_:)))
+        pan.delegate = self
+        pan.name = "PageFullScreenDismiss"
+        // The page goes on getting the touches, as with WebKit's full screen.
+        pan.cancelsTouchesInView = false
+        pan.isEnabled = false
+        return pan
+    }()
+
     init() {
         let configuration = WKWebViewConfiguration()
-        // Lets a page's own full-screen button, such as a web comic viewer's,
-        // take the whole screen. WebKit moves the web view into a window of its
-        // own, over the bars, and back again on leaving. Without it the page
-        // only fills the web view's frame, under the bars that cover it.
+        // The main frame's full screen is the browser's own, below. A frame
+        // inside the page, such as an embedded player, keeps WebKit's, which
+        // moves the web view into a window of its own over the bars.
         configuration.preferences.isElementFullscreenEnabled = true
+        let handler = PageFullScreenMessageHandler()
+        configuration.userContentController.addUserScript(PageFullScreen.userScript)
+        configuration.userContentController.add(handler, contentWorld: .page, name: PageFullScreen.messageName)
         super.init(frame: .zero, configuration: configuration)
+        handler.webView = self
         if #available(iOS 26.0, *) {
             // The scroll view's insets are set by hand below. Left to the
             // system they would also take in the safe area this web view
@@ -515,6 +549,16 @@ final class ArticleWebView: WKWebView {
         setNeedsLayout()
     }
 
+    // On the view that holds the web view rather than on the web view: WebKit
+    // holds back gestures inside it while a page handles the touches itself,
+    // as a comic viewer does to turn its pages. WebKit's own swipe sits on the
+    // view around the page in the same way.
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        dismissPan.view?.removeGestureRecognizer(dismissPan)
+        superview?.addGestureRecognizer(dismissPan)
+    }
+
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
         // The bottom bar coming and going changes only the safe area.
@@ -547,17 +591,108 @@ final class ArticleWebView: WKWebView {
             - (window.bounds.height - window.safeAreaInsets.bottom)
         return max(0, bottom - max(0, screenBottom))
     }
+
+    // MARK: The page's own full screen
+
+    func pageDidChangeFullScreen(_ isFullScreen: Bool) {
+        guard isFullScreen != isPageFullScreen else { return }
+        isPageFullScreen = isFullScreen
+        dismissPan.isEnabled = isFullScreen
+        // A swipe from the edge turns the comic's page, not the browser's.
+        allowsBackForwardNavigationGestures = !isFullScreen
+        onPageFullScreenChange?(isFullScreen)
+    }
+
+    /// Ends the page's full screen from the browser's side, and lets the page
+    /// hear of it.
+    func exitPageFullScreen() {
+        guard isPageFullScreen else { return }
+        pageDidChangeFullScreen(false)
+        evaluateJavaScript(PageFullScreen.exitScript, in: nil, in: .page)
+    }
+
+    /// Forgets the full screen of a page that is going away, along with the
+    /// script's state.
+    func resetPageFullScreen() {
+        pageDidChangeFullScreen(false)
+    }
+
+    /// How far the finger travels, as a share of half the screen, before
+    /// letting go leaves the full screen.
+    private static let dismissProgress: CGFloat = 0.25
+    /// A flick down this fast leaves however short it was.
+    private static let dismissVelocity: CGFloat = 600
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === dismissPan else {
+            return super.gestureRecognizerShouldBegin(gestureRecognizer)
+        }
+        let velocity = dismissPan.velocity(in: self)
+        guard velocity.y > 0, velocity.y > abs(velocity.x) else { return false }
+        // Zoomed in, a swipe down moves around the page, until its top.
+        let zoomed = scrollView.zoomScale > scrollView.minimumZoomScale + 0.01
+        return !zoomed || scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 1
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        gestureRecognizer === dismissPan
+    }
+
+    @objc private func dismissPanChanged(_ pan: UIPanGestureRecognizer) {
+        let distance = max(0, pan.translation(in: self).y)
+        let progress = min(1, distance / max(1, bounds.height / 2))
+        switch pan.state {
+        case .changed:
+            // The page follows the finger and shrinks a little, as it does
+            // leaving WebKit's full screen, so the swipe shows where it leads.
+            let scale = 1 - progress * 0.15
+            transform = CGAffineTransform(translationX: 0, y: distance).scaledBy(x: scale, y: scale)
+        case .ended:
+            let leaves = progress > Self.dismissProgress || pan.velocity(in: self).y > Self.dismissVelocity
+            if leaves {
+                exitPageFullScreen()
+            }
+            settle()
+        case .cancelled, .failed:
+            settle()
+        default:
+            break
+        }
+    }
+
+    private func settle() {
+        UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0) {
+            self.transform = .identity
+        }
+    }
 }
 
 /// Leaves going back to the list to a swipe from the screen's leading edge.
 /// Since iOS 26 a navigation stack also goes back on a swipe that starts
 /// anywhere, which takes the swipes of pages that use them themselves, such as
 /// maps and carousels.
+///
+/// While the page has the whole screen, the edge swipe goes too: it belongs to
+/// the page, as a web comic viewer turns its pages with it.
 private struct EdgeOnlyPopGesture: UIViewControllerRepresentable {
+    var isPopEnabled = true
+
     func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ uiViewController: Controller, context: Context) {}
+    func updateUIViewController(_ uiViewController: Controller, context: Context) {
+        uiViewController.isPopEnabled = isPopEnabled
+    }
 
     final class Controller: UIViewController {
+        var isPopEnabled = true {
+            didSet {
+                guard isPopEnabled != oldValue else { return }
+                navigationController?.interactivePopGestureRecognizer?.isEnabled = isPopEnabled
+            }
+        }
+
         override func loadView() {
             view = UIView()
             view.isUserInteractionEnabled = false
@@ -578,6 +713,7 @@ private struct EdgeOnlyPopGesture: UIViewControllerRepresentable {
             super.viewWillDisappear(animated)
             // The rest of the stack keeps the system's behaviour.
             setContentPopEnabled(true)
+            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
         }
 
         private func setContentPopEnabled(_ isEnabled: Bool) {
