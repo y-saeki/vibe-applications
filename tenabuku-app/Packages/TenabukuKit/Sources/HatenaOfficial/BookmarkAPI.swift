@@ -91,6 +91,30 @@ public struct BookmarkAPI: Sendable {
 public struct BookmarkDraft: Equatable, Sendable {
     /// The most tags one bookmark can carry, which the API enforces.
     public static let maxTags = 10
+    /// The longest comment, in `commentLength` units. Hatena cuts anything
+    /// longer off at the end when it saves, without telling.
+    public static let maxCommentLength = 100
+
+    /// How long Hatena counts `comment`: each Unicode scalar up to U+00FF is a
+    /// third of a character and every other scalar is one, rounded up. This is
+    /// the `countBookmarkComment` the Hatena web editor uses, and the length
+    /// its server cuts saved comments to. An emoji made of several scalars
+    /// counts as several characters.
+    public static func commentLength(_ comment: String) -> Int {
+        (commentThirds(comment) + 2) / 3
+    }
+
+    /// `commentLength` before rounding, in thirds of a character.
+    public static func commentThirds(_ comment: String) -> Int {
+        comment.unicodeScalars.reduce(0) { $0 + ($1.value < 0x100 ? 1 : 3) }
+    }
+
+    /// A count of thirds as characters to one decimal place: 261 is "87.0",
+    /// 260 is "86.7" and 1 is "0.3".
+    public static func characters(thirds: Int) -> String {
+        let decimal = ["0", "3", "7"][thirds % 3]
+        return "\(thirds / 3).\(decimal)"
+    }
 
     public var url: URL
     public var comment: String
@@ -108,6 +132,13 @@ public struct BookmarkDraft: Equatable, Sendable {
     /// A draft that starts from the bookmark already saved for `url`.
     public init(url: URL, editing bookmark: MyBookmark) {
         self.init(url: url, comment: bookmark.comment, tags: bookmark.tags, isPrivate: bookmark.isPrivate)
+    }
+
+    /// How many more thirds of a character the comment can take; negative
+    /// once it is too long. Counting in thirds, unlike `commentLength`, moves
+    /// with every half-width character typed or deleted.
+    public var commentRemainingThirds: Int {
+        Self.maxCommentLength * 3 - Self.commentThirds(comment)
     }
 
     public var canAddTag: Bool {

@@ -182,6 +182,54 @@ final class BookmarkDraftTests: XCTestCase {
         XCTAssertTrue(draft.canAddTag)
         XCTAssertFalse(draft.tags.contains("t1"))
     }
+
+    func testCommentLengthCountsLatin1AsAThirdRoundedUp() {
+        XCTAssertEqual(BookmarkDraft.commentLength(""), 0)
+        XCTAssertEqual(BookmarkDraft.commentLength("a"), 1)
+        XCTAssertEqual(BookmarkDraft.commentLength("abc"), 1)
+        XCTAssertEqual(BookmarkDraft.commentLength("abcd"), 2)
+        XCTAssertEqual(BookmarkDraft.commentLength("あい"), 2)
+        XCTAssertEqual(BookmarkDraft.commentLength("あa"), 2)
+        // Spaces, newlines and U+0080...U+00FF are a third, like ASCII.
+        XCTAssertEqual(BookmarkDraft.commentLength(" \nß"), 1)
+        // Full-width forms and U+0100 upward are whole characters.
+        XCTAssertEqual(BookmarkDraft.commentLength("ＡĀ"), 2)
+    }
+
+    func testCommentLengthCountsEachScalarOfAnEmoji() {
+        XCTAssertEqual(BookmarkDraft.commentLength("😂"), 1)
+        // Woman, ZWJ, laptop: one glyph on screen, three characters to Hatena.
+        XCTAssertEqual(BookmarkDraft.commentLength("👩‍💻"), 3)
+        // A flag is two regional indicators.
+        XCTAssertEqual(BookmarkDraft.commentLength("🇯🇵"), 2)
+        // A variation selector counts too.
+        XCTAssertEqual(BookmarkDraft.commentLength("❤️"), 2)
+    }
+
+    func testCommentRemainingCountsThirdsAndGoesNegativePastTheLimit() {
+        var draft = BookmarkDraft(url: page, comment: String(repeating: "あ", count: 99))
+        XCTAssertEqual(draft.commentRemainingThirds, 3)
+        draft.comment += "a"
+        XCTAssertEqual(draft.commentRemainingThirds, 2)
+        // 99 full-width and three ASCII make exactly 100.
+        draft.comment += "bc"
+        XCTAssertEqual(draft.commentRemainingThirds, 0)
+        // Each half-width character past the limit adds a third, so deleting
+        // one always moves the count.
+        draft.comment += "d"
+        XCTAssertEqual(draft.commentRemainingThirds, -1)
+        draft.comment += "あ"
+        XCTAssertEqual(draft.commentRemainingThirds, -4)
+    }
+
+    func testCharactersShowOneDecimalPlace() {
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 300), "100.0")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 261), "87.0")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 260), "86.7")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 259), "86.3")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 1), "0.3")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 0), "0.0")
+    }
 }
 
 final class TagSuggestionTests: XCTestCase {
