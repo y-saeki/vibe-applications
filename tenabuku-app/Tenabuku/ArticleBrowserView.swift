@@ -54,13 +54,27 @@ final class ArticleBrowserModel: NSObject {
         SiteDisplayStore.shared.display(for: pageURL ?? entry.link)
     }
 
-    func zoomIn() { setZoom(siteDisplay.largerZoom) }
-    func zoomOut() { setZoom(siteDisplay.smallerZoom) }
+    /// Whether the web view lays desktop pages out at the desktop width, as
+    /// it does on a screen of regular width. The web view says so, so that
+    /// the menu shows the zoom the page is using.
+    private(set) var widensDesktopPages = false
+
+    /// The zoom in use: the one for desktop pages laid out at the desktop
+    /// width, or the other one.
+    var zoom: Double { siteDisplay.zoom(widensDesktopPages: widensDesktopPages) }
+    var largerZoom: Double? { siteDisplay.largerZoom(widensDesktopPages: widensDesktopPages) }
+    var smallerZoom: Double? { siteDisplay.smallerZoom(widensDesktopPages: widensDesktopPages) }
+
+    func zoomIn() { setZoom(largerZoom) }
+    func zoomOut() { setZoom(smallerZoom) }
     func resetZoom() { setZoom(1) }
 
     private func setZoom(_ zoom: Double?) {
         guard let zoom else { return }
-        SiteDisplayStore.shared.update(for: pageURL ?? entry.link) { $0.zoom = zoom }
+        let widens = widensDesktopPages
+        SiteDisplayStore.shared.update(for: pageURL ?? entry.link) {
+            $0.setZoom(zoom, widensDesktopPages: widens)
+        }
         (webView as? ArticleWebView)?.applySiteZoom(for: pageURL ?? entry.link)
     }
 
@@ -85,6 +99,10 @@ final class ArticleBrowserModel: NSObject {
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.onPageFullScreenChange = { [weak self] in self?.isPageFullScreen = $0 }
+        webView.onWidensDesktopPagesChange = { [weak self] widens in
+            guard let self, self.widensDesktopPages != widens else { return }
+            self.widensDesktopPages = widens
+        }
         observations = [
             webView.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
                 MainActor.assumeIsolated { self?.didScroll(scrollView) }
@@ -439,9 +457,12 @@ extension ArticleBrowserView {
     /// Sharing, then how the page is shown: its zoom and whether the site
     /// sends its desktop pages, both kept for the site, like Safari's page
     /// menu. Sharing comes first, nearest the button, as the one used most.
+    ///
+    /// The zoom shown and stepped is the one in use: desktop pages laid out
+    /// at the desktop width, on a screen of regular width, keep their own.
     private var moreMenu: some View {
         let display = model.siteDisplay
-        let percent = display.zoom.formatted(.percent.precision(.fractionLength(0)))
+        let percent = model.zoom.formatted(.percent.precision(.fractionLength(0)))
         return Menu {
             Section {
                 ShareLink(item: model.pageURL ?? model.entry.link) {
@@ -453,15 +474,15 @@ extension ArticleBrowserView {
                     // The menu stays open while the reader steps the zoom and
                     // watches the page behind it change.
                     Button("縮小", systemImage: "textformat.size.smaller") { model.zoomOut() }
-                        .disabled(display.smallerZoom == nil)
+                        .disabled(model.smallerZoom == nil)
                         .menuActionDismissBehavior(.disabled)
                     Button(percent) { model.resetZoom() }
                         .accessibilityLabel("等倍に戻す")
                         .accessibilityValue(percent)
-                        .disabled(display.zoom == 1)
+                        .disabled(model.zoom == 1)
                         .menuActionDismissBehavior(.disabled)
                     Button("拡大", systemImage: "textformat.size.larger") { model.zoomIn() }
-                        .disabled(display.largerZoom == nil)
+                        .disabled(model.largerZoom == nil)
                         .menuActionDismissBehavior(.disabled)
                 }
                 if display.prefersDesktop {
@@ -552,6 +573,9 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
     /// Told when the page's own full screen starts or ends, whether the page
     /// or the reader's swipe ended it.
     var onPageFullScreenChange: ((Bool) -> Void)?
+    /// Called with `widensDesktopPages` at every layout, so the browser's
+    /// menu shows the zoom in use.
+    var onWidensDesktopPagesChange: ((Bool) -> Void)?
     private(set) var isPageFullScreen = false
     private lazy var dismissPan: UIPanGestureRecognizer = {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(dismissPanChanged(_:)))
@@ -645,6 +669,9 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
         if bounds.width != zoomWidth || widensDesktopPages != zoomWidened, bounds.width > 0 {
             updateZoom()
         }
+        // Also when nothing changed here: a preloaded page worked its
+        // viewport out before the browser listened.
+        onWidensDesktopPagesChange?(widensDesktopPages)
         guard #available(iOS 26.0, *) else { return }
         // The bar's height only, not the home indicator's: the scroll view
         // lets the end of the page go past where WebKit keeps a fixed footer,
@@ -680,7 +707,7 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
 
     /// Desktop pages are laid out at the desktop width only where the screen
     /// is of regular width, such as iPhone Duo's inner one.
-    private var widensDesktopPages: Bool {
+    var widensDesktopPages: Bool {
         traitCollection.horizontalSizeClass == .regular
     }
 
