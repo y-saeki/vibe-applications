@@ -22,9 +22,9 @@ name: yomiyasu update
 # A pull request opened with the default GITHUB_TOKEN does not trigger other
 # workflows, so the required version checks never report on it and it cannot be
 # merged. The owner's token opens it as the owner instead: YOMIYASU_UPDATE_TOKEN
-# when it is set, otherwise the LESSONS_GITHUB_TOKEN that lessons.yml already
-# uses for the same purpose (both fine-grained, with contents and pull requests
-# write on this repository).
+# when it is set, otherwise the LESSONS_GITHUB_TOKEN secret, which the owner
+# created for this purpose under an earlier workflow's name (both fine-grained,
+# with contents and pull requests write on this repository).
 on:
   schedule:
     - cron: "17 0 * * *"
