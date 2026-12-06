@@ -182,6 +182,39 @@ final class BookmarkDraftTests: XCTestCase {
         XCTAssertTrue(draft.canAddTag)
         XCTAssertFalse(draft.tags.contains("t1"))
     }
+
+    func testCommentLengthCountsLatin1AsAThirdRoundedUp() {
+        XCTAssertEqual(BookmarkDraft.commentLength(""), 0)
+        XCTAssertEqual(BookmarkDraft.commentLength("a"), 1)
+        XCTAssertEqual(BookmarkDraft.commentLength("abc"), 1)
+        XCTAssertEqual(BookmarkDraft.commentLength("abcd"), 2)
+        XCTAssertEqual(BookmarkDraft.commentLength("あい"), 2)
+        XCTAssertEqual(BookmarkDraft.commentLength("あa"), 2)
+        // Spaces, newlines and U+0080...U+00FF are a third, like ASCII.
+        XCTAssertEqual(BookmarkDraft.commentLength(" \nß"), 1)
+        // Full-width forms and U+0100 upward are whole characters.
+        XCTAssertEqual(BookmarkDraft.commentLength("ＡĀ"), 2)
+    }
+
+    func testCommentLengthCountsEachScalarOfAnEmoji() {
+        XCTAssertEqual(BookmarkDraft.commentLength("😂"), 1)
+        // Woman, ZWJ, laptop: one glyph on screen, three characters to Hatena.
+        XCTAssertEqual(BookmarkDraft.commentLength("👩‍💻"), 3)
+        // A flag is two regional indicators.
+        XCTAssertEqual(BookmarkDraft.commentLength("🇯🇵"), 2)
+        // A variation selector counts too.
+        XCTAssertEqual(BookmarkDraft.commentLength("❤️"), 2)
+    }
+
+    func testCommentRemainingGoesNegativePastTheLimit() {
+        var draft = BookmarkDraft(url: page, comment: String(repeating: "あ", count: 99))
+        XCTAssertEqual(draft.commentRemaining, 1)
+        // 99 full-width and three ASCII make exactly 100.
+        draft.comment += "abc"
+        XCTAssertEqual(draft.commentRemaining, 0)
+        draft.comment += "d"
+        XCTAssertEqual(draft.commentRemaining, -1)
+    }
 }
 
 final class TagSuggestionTests: XCTestCase {

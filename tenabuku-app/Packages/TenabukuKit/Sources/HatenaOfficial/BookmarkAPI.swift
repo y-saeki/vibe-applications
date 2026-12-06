@@ -91,6 +91,19 @@ public struct BookmarkAPI: Sendable {
 public struct BookmarkDraft: Equatable, Sendable {
     /// The most tags one bookmark can carry, which the API enforces.
     public static let maxTags = 10
+    /// The longest comment, in `commentLength` units. Hatena cuts anything
+    /// longer off at the end when it saves, without telling.
+    public static let maxCommentLength = 100
+
+    /// How long Hatena counts `comment`: each Unicode scalar up to U+00FF is a
+    /// third of a character and every other scalar is one, rounded up. This is
+    /// the `countBookmarkComment` the Hatena web editor uses, and the length
+    /// its server cuts saved comments to. An emoji made of several scalars
+    /// counts as several characters.
+    public static func commentLength(_ comment: String) -> Int {
+        let thirds = comment.unicodeScalars.reduce(0) { $0 + ($1.value < 0x100 ? 1 : 3) }
+        return (thirds + 2) / 3
+    }
 
     public var url: URL
     public var comment: String
@@ -108,6 +121,11 @@ public struct BookmarkDraft: Equatable, Sendable {
     /// A draft that starts from the bookmark already saved for `url`.
     public init(url: URL, editing bookmark: MyBookmark) {
         self.init(url: url, comment: bookmark.comment, tags: bookmark.tags, isPrivate: bookmark.isPrivate)
+    }
+
+    /// How many more characters the comment can take; negative once it is too long.
+    public var commentRemaining: Int {
+        Self.maxCommentLength - Self.commentLength(comment)
     }
 
     public var canAddTag: Bool {
