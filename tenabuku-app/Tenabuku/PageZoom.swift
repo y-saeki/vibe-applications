@@ -1,8 +1,11 @@
 import Foundation
+import PageDisplay
 import WebKit
 
-/// The page zoom the reader chose for a site, played through the page's
-/// viewport rather than `WKWebView.pageZoom`.
+/// The page zoom the reader chose for a site, and the desktop width for a
+/// site shown as on a desktop, played through the page's viewport rather
+/// than `WKWebView.pageZoom`. `SiteDisplay.viewport(forViewWidth:)` works out
+/// the viewport.
 ///
 /// `pageZoom` works like CSS `zoom` on the whole page: on iOS it enlarges the
 /// page without laying it out again, so a page sized to the screen ran off its
@@ -13,34 +16,39 @@ import WebKit
 ///
 /// The page's own viewport settings are set aside while zoomed, including
 /// `maximum-scale` and `user-scalable`, which would otherwise hold the zoom at
-/// 1. Going back to 100% puts them back. A page that rewrites its viewport
+/// 1. Going back to the page's own viewport puts them back. A page that rewrites its viewport
 /// later is zoomed again, and what it wrote becomes what 100% goes back to.
 ///
 /// In a content world of its own, so the page can neither see nor call it.
 enum PageZoom {
     static let world = WKContentWorld.world(name: "tenabuku-page-zoom")
 
-    /// The script for documents loaded from now on, starting at `zoom` for a
-    /// web view `width` points wide.
-    static func userScript(zoom: Double, width: CGFloat) -> WKUserScript {
+    /// The script for documents loaded from now on, starting with
+    /// `viewport`, or the page's own for nil.
+    static func userScript(viewport: Viewport?) -> WKUserScript {
         WKUserScript(
-            source: source + "\nwindow.__tenabukuZoom.set(\(zoom), \(Double(width)));",
+            source: source + "\nwindow.__tenabukuZoom.set(\(argument(viewport)));",
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true,
             in: world
         )
     }
 
-    /// Changes the zoom, or the width it is worked out from, of the page shown.
-    static func updateScript(zoom: Double, width: CGFloat) -> String {
-        "window.__tenabukuZoom && window.__tenabukuZoom.set(\(zoom), \(Double(width)))"
+    /// Changes the viewport of the page shown.
+    static func updateScript(viewport: Viewport?) -> String {
+        "window.__tenabukuZoom && window.__tenabukuZoom.set(\(argument(viewport)))"
+    }
+
+    private static func argument(_ viewport: Viewport?) -> String {
+        guard let viewport else { return "null" }
+        return "{ width: \(viewport.width), scale: \(viewport.scale) }"
     }
 
     private static let source = #"""
     (() => {
       if (window.__tenabukuZoom) return;
-      let zoom = 1;
-      let width = 0;
+      // The viewport to give the page, or null for the page's own.
+      let viewport = null;
       // What each of the page's own viewport tags asked for, kept while this
       // script writes over it.
       const originals = new Map();
@@ -64,8 +72,8 @@ enum PageZoom {
         }
         writing = true;
         try {
-          const zoomed = zoom !== 1 && width > 0;
-          const content = zoomed ? `width=${Math.round(width / zoom)}, initial-scale=${zoom}` : null;
+          const zoomed = viewport !== null;
+          const content = zoomed ? `width=${viewport.width}, initial-scale=${viewport.scale}` : null;
           // WebKit follows the last viewport tag, and pages often add theirs
           // after the script has run, so every one of the page's is written.
           for (const [meta, original] of originals) {
@@ -98,9 +106,8 @@ enum PageZoom {
       });
 
       window.__tenabukuZoom = {
-        set(newZoom, newWidth) {
-          zoom = newZoom;
-          width = newWidth;
+        set(newViewport) {
+          viewport = newViewport;
           apply();
         },
       };

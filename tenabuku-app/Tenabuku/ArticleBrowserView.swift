@@ -640,9 +640,9 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // The zoomed viewport's width follows the web view's, as the screen
+        // The given viewport is worked out from the web view's width, as the screen
         // turns or iPhone Duo opens.
-        if bounds.width != zoomWidth, bounds.width > 0 {
+        if bounds.width != zoomWidth || widensDesktopPages != zoomWidened, bounds.width > 0 {
             updateZoom()
         }
         guard #available(iOS 26.0, *) else { return }
@@ -672,10 +672,17 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
 
     // MARK: The site's display settings
 
-    /// The zoom of the site shown, and the width the page's viewport was
-    /// last worked out from.
-    private var zoom = 1.0
+    /// How the site shown is to be displayed, and the width the page's
+    /// viewport was last worked out from.
+    private var display = SiteDisplay.standard
     private var zoomWidth: CGFloat = 0
+    private var zoomWidened = false
+
+    /// Desktop pages are laid out at the desktop width only where the screen
+    /// is of regular width, such as iPhone Duo's inner one.
+    private var widensDesktopPages: Bool {
+        traitCollection.horizontalSizeClass == .regular
+    }
 
     /// Before a page loads in the main frame: asks its site for desktop or
     /// mobile pages, and readies its zoom, as the reader chose for the site.
@@ -684,33 +691,37 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
     func prepare(for navigationAction: WKNavigationAction, preferences: WKWebpagePreferences) {
         guard navigationAction.targetFrame?.isMainFrame ?? true,
               let url = navigationAction.request.url else { return }
-        let display = SiteDisplayStore.shared.display(for: url)
+        display = SiteDisplayStore.shared.display(for: url)
         preferences.preferredContentMode = display.prefersDesktop ? .desktop : .recommended
-        zoom = display.zoom
         installUserScripts()
     }
 
-    /// Takes the zoom the reader chose for the site of `url` into the page
-    /// shown, and into pages loaded from now on.
+    /// Takes the zoom, and the desktop width, the reader chose for the site
+    /// of `url` into the page shown, and into pages loaded from now on.
     func applySiteZoom(for url: URL?) {
         guard let url else { return }
-        zoom = SiteDisplayStore.shared.display(for: url).zoom
+        display = SiteDisplayStore.shared.display(for: url)
         updateZoom()
     }
 
     private func updateZoom() {
         zoomWidth = bounds.width
-        evaluateJavaScript(PageZoom.updateScript(zoom: zoom, width: zoomWidth), in: nil, in: PageZoom.world)
+        zoomWidened = widensDesktopPages
+        evaluateJavaScript(PageZoom.updateScript(viewport: viewport), in: nil, in: PageZoom.world)
         installUserScripts()
     }
 
+    private var viewport: Viewport? {
+        display.viewport(forViewWidth: Double(bounds.width), widensDesktopPages: widensDesktopPages)
+    }
+
     /// The scripts for documents loaded from now on. The zoom's carries the
-    /// zoom and width, so it is put in again whenever either changes.
+    /// viewport, so it is put in again whenever that changes.
     private func installUserScripts() {
         let controller = configuration.userContentController
         controller.removeAllUserScripts()
         controller.addUserScript(PageFullScreen.userScript)
-        controller.addUserScript(PageZoom.userScript(zoom: zoom, width: bounds.width))
+        controller.addUserScript(PageZoom.userScript(viewport: viewport))
     }
 
     // MARK: The page's own full screen

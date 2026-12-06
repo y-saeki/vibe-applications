@@ -64,4 +64,31 @@ final class SiteDisplayPreferencesTests: XCTestCase {
         let withStandard = SiteDisplayPreferences(sites: ["example.net": .standard, "example.com": SiteDisplay(zoom: 2)])
         XCTAssertEqual(withStandard.sites.keys.sorted(), ["example.com"])
     }
+
+    func testAStandardSiteKeepsThePagesViewport() {
+        XCTAssertNil(SiteDisplay.standard.viewport(forViewWidth: 402, widensDesktopPages: true))
+        XCTAssertNil(SiteDisplay(zoom: 1.5).viewport(forViewWidth: 0, widensDesktopPages: true))
+    }
+
+    func testZoomNarrowsTheWebViewsWidth() {
+        XCTAssertEqual(SiteDisplay(zoom: 1.25).viewport(forViewWidth: 400, widensDesktopPages: false), Viewport(width: 320, scale: 1.25))
+        XCTAssertEqual(SiteDisplay(zoom: 0.5).viewport(forViewWidth: 400, widensDesktopPages: false), Viewport(width: 800, scale: 0.5))
+    }
+
+    func testDesktopPagesStartAtTheDesktopWidth() {
+        let desktop = SiteDisplay(prefersDesktop: true)
+        XCTAssertEqual(desktop.viewport(forViewWidth: 512, widensDesktopPages: true), Viewport(width: 1024, scale: 0.5))
+        // 100% is the desktop width, which the zoom narrows as it does the
+        // web view's.
+        XCTAssertEqual(SiteDisplay(zoom: 2, prefersDesktop: true).viewport(forViewWidth: 512, widensDesktopPages: true), Viewport(width: 512, scale: 1))
+        // A web view already as wide keeps its own width.
+        XCTAssertNil(desktop.viewport(forViewWidth: 1366, widensDesktopPages: true))
+        XCTAssertEqual(SiteDisplay(zoom: 1.25, prefersDesktop: true).viewport(forViewWidth: 1200, widensDesktopPages: true), Viewport(width: 960, scale: 1.25))
+    }
+
+    func testDesktopPagesKeepTheWebViewsWidthWhenNotWidened() {
+        // A phone's screen: desktop pages change only what the site is told.
+        XCTAssertNil(SiteDisplay(prefersDesktop: true).viewport(forViewWidth: 402, widensDesktopPages: false))
+        XCTAssertEqual(SiteDisplay(zoom: 0.5, prefersDesktop: true).viewport(forViewWidth: 400, widensDesktopPages: false), Viewport(width: 800, scale: 0.5))
+    }
 }

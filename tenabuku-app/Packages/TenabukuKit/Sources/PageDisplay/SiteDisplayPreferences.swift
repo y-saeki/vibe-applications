@@ -23,6 +23,42 @@ public struct SiteDisplay: Codable, Equatable, Sendable {
 
     /// The next step down, or nil at the smallest.
     public var smallerZoom: Double? { Self.zoomSteps.last { $0 < zoom - 0.001 } }
+
+    /// The width desktop pages are laid out for: that of a small laptop's
+    /// window. On iPhone, asking for desktop pages changes only the user
+    /// agent, so a site that follows the window's width would still lay out
+    /// for the phone without it.
+    public static let desktopWidth = 1024.0
+
+    /// The viewport the page is given in a web view `viewWidth` points wide,
+    /// or nil to leave the page's own. The page lays out for `width` and is
+    /// scaled by `scale` to fill the web view.
+    ///
+    /// 100% is the web view's width, or `desktopWidth` for desktop pages
+    /// when `widensDesktopPages` and the web view is narrower; the zoom
+    /// narrows it from there. The caller widens only on a screen of regular
+    /// width: on a phone's, a page laid out for a desktop's shrinks to text
+    /// too small to read.
+    public func viewport(forViewWidth viewWidth: Double, widensDesktopPages: Bool) -> Viewport? {
+        guard viewWidth > 0, zoom > 0 else { return nil }
+        let base = prefersDesktop && widensDesktopPages ? max(Self.desktopWidth, viewWidth) : viewWidth
+        guard base != viewWidth || abs(zoom - 1) > 0.001 else { return nil }
+        let width = max(1, (base / zoom).rounded())
+        return Viewport(width: Int(width), scale: viewWidth / width)
+    }
+}
+
+/// A viewport the browser gives a page in place of the page's own.
+public struct Viewport: Equatable, Sendable {
+    /// The width, in CSS pixels, the page lays out for.
+    public var width: Int
+    /// The page's initial scale, which makes `width` fill the web view.
+    public var scale: Double
+
+    public init(width: Int, scale: Double) {
+        self.width = width
+        self.scale = scale
+    }
 }
 
 /// How the browser shows each site the reader has changed it for. Sites left
