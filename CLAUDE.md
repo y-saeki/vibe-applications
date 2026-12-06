@@ -85,35 +85,10 @@ as the secrets, how to sign a local build with it, and what replacing it costs t
 
 ## Each application carries a README
 
-Every application directory has a `README.md` covering what the application does, how to
-install it, and how to use it. Write it for the person who wants to run the application and
-has no interest in its source: what it is, how to get it, how to use it, what it cannot do.
-
-Anything a reader only needs in order to build or change the application — prerequisites,
-build and verification commands, release and versioning, implementation notes, directory
-layout, dependency policy — goes in `DEVELOPMENT.md` next to it, and the README links to it
-in one line at the end.
-
-Keeping the README to its audience means, concretely:
-
-- The feature list near the top says what the application is good at. It is not a manual:
-  no per-feature instructions there.
-- Never explain how something works internally. What the user sees is the whole story; the
-  mechanism behind it belongs in `DEVELOPMENT.md`.
-- Document only what the user is asked to do. Workarounds that no longer apply, paths that
-  were never suggested, and behaviour the application does not have are noise — leave them
-  out rather than mentioning them to rule them out.
-- A feature earns an entry only when a reader needs one. Two questions settle it: would
-  someone deciding whether to install the application weigh this, and would someone already
-  running it have to be told rather than seeing it where it lives? When the answer to both
-  is no — as it is for most settings — leave it out. The panel is its own documentation.
-- State the platforms actually shipped, not the ones the framework could target. The
-  release workflow's build matrix is the source of truth.
-- An unsigned build trips the OS on every platform it ships to (macOS Gatekeeper, Windows
-  SmartScreen). Cover each one in the install section — omitting one leaves those users
-  stuck.
-- Prefer repeating a short phrase over an in-page anchor link to another section: anchors
-  built from Japanese headings break silently when the heading is reworded.
+Every application directory has a `README.md` for the person who runs the application and a
+`DEVELOPMENT.md` for the person who builds or changes it; the README links to it in one line
+at the end. How to write each is in `.claude/rules/readme.md`, which loads when either file is
+touched.
 
 ## Design UI changes with a design skill
 
@@ -156,16 +131,8 @@ reach stays out of reach rather than being faked with a case that asserts nothin
 
 ## Keep Dependabot in step with the dependencies
 
-`.github/dependabot.yml` is how this repository hears about new versions of what it depends
-on, so it covers every dependency, and changing the dependencies changes it in the same
-commit:
-
-- A new manifest — a new application, or a new package manager inside one — gets an entry.
-  So does a new kind of dependency an existing entry does not reach.
-- A manifest that goes away takes its entry with it.
-- Adding or removing a library re-reads the entries for its directory: a group that names
-  the library is updated or dropped, and a library that has to move in step with another
-  joins the other's group.
+Changing an application's dependencies changes `.github/dependabot.yml` in the same commit.
+The details are in `.claude/rules/dependabot.md`, which loads when a manifest is touched.
 
 ## Dependency updates ride along with the next release
 
@@ -225,19 +192,10 @@ committed. Ordinary chat replies are exempt, and so is text that is not Japanese
 commit messages, English documentation such as this file).
 
 The skill is vendored in `.claude/skills/yomiyasu/` so that cloud sessions, which do not
-install plugins, have it too. When the `yomiyasu:yomiyasu` plugin is also loaded, either
-one satisfies this rule. The copy follows upstream's release tags
-(https://github.com/nanaism/yomiyasu), and `.github/yomiyasu-version` records which one it
-is. `.github/workflows/yomiyasu-update.yml` checks daily, and opens a pull request for a
-newer tag once 72 hours have passed since it first saw the tag; run it by hand to look
-sooner rather than editing the directory, though the wait still applies. The pull request
-is never merged automatically: updating a skill is never urgent, and the owner merges it
-when they next work with it. The workflow closes it when its tag disappears upstream or a
-newer one opens, and fails when the tag of the version already vendored disappears.
-`.github/workflows/yomiyasu-guard.yml` comments on each such pull request with what a
-mechanical comparison against main found worth reading: what the scripts can do that they
-could not before, and added text that looks like a command, a secret, a new host or an
-invisible character. It fails when it lists anything. Read what it lists before merging.
+install plugins, have it too; when the `yomiyasu:yomiyasu` plugin is also loaded, either one
+satisfies this rule. Never edit the directory by hand: `.github/workflows/yomiyasu-update.yml`
+updates it by pull request, which the owner merges after reading what
+`.github/workflows/yomiyasu-guard.yml` lists on it.
 
 ## Link pull requests to the issue they close
 
