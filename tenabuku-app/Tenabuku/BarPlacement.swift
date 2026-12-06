@@ -62,10 +62,25 @@ extension View {
 /// the screen's own symbol where it names the screen going back to.
 struct BackButton: View {
     var systemImage = "chevron.backward"
+    /// Draws the symbol as large as the user's picture on the My bookmarks
+    /// button, for the button that stands opposite it.
+    var isAccountPictureSized = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Button("戻る", systemImage: systemImage) { dismiss() }
+        if isAccountPictureSized {
+            Button { dismiss() } label: {
+                // Not a Label: the toolbar would take its icon out and lay
+                // it out at the symbol's own size.
+                Image(systemName: systemImage)
+                    .resizable()
+                    .scaledToFit()
+                    .accountPictureSized()
+                    .accessibilityLabel("戻る")
+            }
+        } else {
+            Button("戻る", systemImage: systemImage) { dismiss() }
+        }
     }
 }
 

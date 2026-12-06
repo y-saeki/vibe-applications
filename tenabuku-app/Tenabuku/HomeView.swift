@@ -152,6 +152,37 @@ enum AccountIconSetting {
 private struct AccountIcon: View {
     let url: URL?
 
+    var body: some View {
+        if let url {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    placeholder
+                }
+            }
+            .accountPictureSized()
+            // A new account loads its own image rather than showing the last one's.
+            .id(url)
+        } else {
+            placeholder
+        }
+    }
+
+    private var placeholder: some View {
+        Image(systemName: "person.crop.circle")
+    }
+}
+
+extension View {
+    /// Draws the content as a circle of the size the My bookmarks button
+    /// gives the user's picture, for a button that stands in its place.
+    func accountPictureSized() -> some View {
+        modifier(AccountPictureSize())
+    }
+}
+
+private struct AccountPictureSize: ViewModifier {
     /// The picture sits inside the bar's glass with a rim of it showing, as
     /// the App Store's account button does.
     private static let diameter: CGFloat = 36
@@ -160,32 +191,15 @@ private struct AccountIcon: View {
     /// Taking that much back off the sides keeps the glass round.
     private static let sideInset: CGFloat = 6
 
-    var body: some View {
-        if let url {
-            AsyncImage(url: url) { phase in
-                if let image = phase.image {
-                    // Drawn over a sized shape rather than sized itself, so
-                    // that the bar cannot treat it as a symbol and lay it out
-                    // at the image's own size.
-                    Circle()
-                        .fill(.clear)
-                        .overlay { image.resizable().scaledToFill() }
-                        .clipShape(Circle())
-                } else {
-                    placeholder
-                }
-            }
+    func body(content: Content) -> some View {
+        // Drawn over a sized shape rather than sized itself, so that the bar
+        // cannot treat it as a symbol and lay it out at the image's own size.
+        Circle()
+            .fill(.clear)
+            .overlay { content }
+            .clipShape(Circle())
             .frame(width: Self.diameter, height: Self.diameter)
-            // A new account loads its own image rather than showing the last one's.
-            .id(url)
             .padding(.horizontal, -Self.sideInset)
-        } else {
-            placeholder
-        }
-    }
-
-    private var placeholder: some View {
-        Image(systemName: "person.crop.circle")
     }
 }
 

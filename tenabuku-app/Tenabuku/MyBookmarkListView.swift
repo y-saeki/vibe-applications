@@ -207,6 +207,7 @@ struct MyBookmarkListRoute: Hashable {}
 /// their titles, bodies, URLs and comments.
 struct MyBookmarkListView: View {
     @Environment(AccountStore.self) private var accounts
+    @AppStorage(AccountIconSetting.key) private var showsAccountIcon = AccountIconSetting.defaultValue
 
     var body: some View {
         Group {
@@ -233,8 +234,12 @@ struct MyBookmarkListView: View {
                 ToolbarSpacer(.fixed, placement: .bottomBar)
                 ToolbarItem(placement: .bottomBar) {
                     // A flame for the hot entry list, to pair with the
-                    // figure of a person on its button to this screen.
-                    BackButton(systemImage: "flame.circle")
+                    // figure of a person on its button to this screen, and
+                    // as large as the user's picture where it shows one.
+                    BackButton(
+                        systemImage: "flame.circle",
+                        isAccountPictureSized: showsAccountIcon && accounts.account?.iconURL != nil
+                    )
                 }
             }
         }
