@@ -228,8 +228,16 @@ The skill is vendored in `.claude/skills/yomiyasu/` so that cloud sessions, whic
 install plugins, have it too. When the `yomiyasu:yomiyasu` plugin is also loaded, either
 one satisfies this rule. The copy follows upstream's release tags
 (https://github.com/nanaism/yomiyasu), and `.github/yomiyasu-version` records which one it
-is. `.github/workflows/yomiyasu-update.yml` checks weekly and opens a pull request when a
-newer tag appears; run it by hand to update sooner rather than editing the directory.
+is. `.github/workflows/yomiyasu-update.yml` checks daily, and opens a pull request for a
+newer tag once 72 hours have passed since it first saw the tag; run it by hand to look
+sooner rather than editing the directory, though the wait still applies. The pull request
+is never merged automatically: updating a skill is never urgent, and the owner merges it
+when they next work with it. The workflow closes it when its tag disappears upstream or a
+newer one opens, and fails when the tag of the version already vendored disappears.
+`.github/workflows/yomiyasu-guard.yml` comments on each such pull request with what a
+mechanical comparison against main found worth reading: what the scripts can do that they
+could not before, and added text that looks like a command, a secret, a new host or an
+invisible character. It fails when it lists anything. Read what it lists before merging.
 
 ## Link pull requests to the issue they close
 
