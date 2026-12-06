@@ -235,10 +235,11 @@ struct MyBookmarkListView: View {
                 ToolbarItem(placement: .bottomBar) {
                     // A flame for the hot entry list, to pair with the
                     // figure of a person on its button to this screen, and
-                    // as large as the user's picture where it shows one.
+                    // drawn the way that button is, so that the two look
+                    // the same size.
                     BackButton(
                         systemImage: "flame.circle",
-                        isAccountPictureSized: showsAccountIcon && accounts.account?.iconURL != nil
+                        matching: showsAccountIcon && accounts.account?.iconURL != nil ? .picture : .symbol
                     )
                 }
             }

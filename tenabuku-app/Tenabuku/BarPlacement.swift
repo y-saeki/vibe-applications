@@ -61,25 +61,38 @@ extension View {
 /// The system's back button, for a bar of the screen's own choosing, with
 /// the screen's own symbol where it names the screen going back to.
 struct BackButton: View {
+    /// How the hot entry list draws its My bookmarks button, for the back
+    /// button that stands opposite it and has to look its size.
+    enum AccountButtonLook {
+        /// A figure of a person, drawn as a bare image.
+        case symbol
+        /// The user's picture, drawn as a circle of its own size.
+        case picture
+    }
+
     var systemImage = "chevron.backward"
-    /// Draws the symbol as large as the user's picture on the My bookmarks
-    /// button, for the button that stands opposite it.
-    var isAccountPictureSized = false
+    var matching: AccountButtonLook?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        if isAccountPictureSized {
+        switch matching {
+        case nil:
+            Button("戻る", systemImage: systemImage) { dismiss() }
+        case .symbol:
+            // A bare image, as the My bookmarks button's figure is: the bar
+            // draws a label's icon smaller than an image of its own.
             Button { dismiss() } label: {
-                // Not a Label: the toolbar would take its icon out and lay
-                // it out at the symbol's own size.
+                Image(systemName: systemImage)
+                    .accessibilityLabel("戻る")
+            }
+        case .picture:
+            Button { dismiss() } label: {
                 Image(systemName: systemImage)
                     .resizable()
                     .scaledToFit()
                     .accountPictureSized()
                     .accessibilityLabel("戻る")
             }
-        } else {
-            Button("戻る", systemImage: systemImage) { dismiss() }
         }
     }
 }
