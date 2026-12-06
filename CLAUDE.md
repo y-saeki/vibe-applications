@@ -234,6 +234,10 @@ sooner rather than editing the directory, though the wait still applies. The pul
 is never merged automatically: updating a skill is never urgent, and the owner merges it
 when they next work with it. The workflow closes it when its tag disappears upstream or a
 newer one opens, and fails when the tag of the version already vendored disappears.
+`.github/workflows/yomiyasu-guard.yml` comments on each such pull request with what a
+mechanical comparison against main found worth reading: what the scripts can do that they
+could not before, and added text that looks like a command, a secret, a new host or an
+invisible character. It fails when it lists anything. Read what it lists before merging.
 
 ## Link pull requests to the issue they close
 

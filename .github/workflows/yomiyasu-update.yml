@@ -180,7 +180,7 @@ jobs:
 
           この PR は \`.github/workflows/yomiyasu-update.yml\` が作りました。このワークフローが ${tag} を見つけてから ${COOLDOWN_HOURS} 時間待ち、タグが取り下げられていないことを確かめてから開いています。差分は配布元の \`skills/yomiyasu/\` から \`.claude-plugin/\` を除いて写したものです。配布元での変更は [${CURRENT}...${tag}](${UPSTREAM}/compare/${CURRENT}...${tag}) で確認できます。
 
-          自動では merge しません。配布元で ${tag} のタグが消えたときと、より新しいバージョンの PR が開いたときは自動で閉じます。
+          merge の前に、\`yomiyasu guard\` が付けるコメントで機械的な検査の結果を確認してください。自動では merge しません。配布元で ${tag} のタグが消えたときと、より新しいバージョンの PR が開いたときは自動で閉じます。
           EOF
           )"
           done

@@ -1,0 +1,91 @@
+name: yomiyasu guard
+
+# Points the owner at the parts of a yomiyasu update worth reading before they
+# merge it, since nobody reads the whole diff of a skill. On the pull requests
+# yomiyasu-update.yml opens, .github/scripts/yomiyasu_guard.py compares the
+# vendored copy on main with the one on the branch: what the scripts can do
+# that they could not before, and which added text looks like a command, a
+# secret, a link to a new host or an invisible character. The report goes into
+# one comment on the pull request, and the job fails when it lists anything.
+#
+# It is a mechanical check that a careful attacker can get past; it catches
+# careless or crude changes, and it is no reason to merge without looking.
+#
+# The guard script is taken from the base commit, and nothing from the branch
+# is run, so the update under review cannot change how it is checked.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: yomiyasu-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: yomiyasu guard
+    if: >-
+      startsWith(github.event.pull_request.head.ref, 'yomiyasu-update/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the vendored copies
+        id: guard
+        run: |
+          dir="${RUNNER_TEMP}/guard"
+          mkdir -p "${dir}/old" "${dir}/new"
+          git fetch -q origin "${HEAD_SHA}"
+          git archive "${BASE_SHA}" .claude/skills/yomiyasu | tar -x -C "${dir}/old"
+          git archive "${HEAD_SHA}" .claude/skills/yomiyasu | tar -x -C "${dir}/new"
+          status=0
+          python3 -I .github/scripts/yomiyasu_guard.py \
+            "${dir}/old/.claude/skills/yomiyasu" "${dir}/new/.claude/skills/yomiyasu" \
+            > "${dir}/report.md" || status=$?
+          cat "${dir}/report.md"
+          if [ "${status}" -gt 1 ]; then
+            echo "::error::the guard script itself failed."
+            exit "${status}"
+          fi
+          echo "status=${status}" >> "${GITHUB_OUTPUT}"
+      - name: Post the report on the pull request
+        env:
+          STATUS: ${{ steps.guard.outputs.status }}
+        run: |
+          marker='<!-- yomiyasu-guard -->'
+          {
+            echo "${marker}"
+            echo "## 機械的な検査（${HEAD_SHA:0:7}）"
+            echo
+            cat "${RUNNER_TEMP}/guard/report.md"
+            echo
+            echo "この検査は \`.github/scripts/yomiyasu_guard.py\` が main の同梱版と比べて、スクリプトでできることの増加と、追加された文章のうちコマンド・秘密情報・新しいホスト・見えない文字に当たるものを拾ったものです。手の込んだ改変は見逃すため、何も見つからなくても安全とは限りません。"
+          } > "${RUNNER_TEMP}/guard/comment.md"
+          existing="$(gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments?per_page=100" \
+            --jq "[.[] | select(.body | startswith(\"${marker}\"))][0].id // empty")"
+          if [ -n "${existing}" ]; then
+            gh api -X PATCH "repos/${GH_REPO}/issues/comments/${existing}" -F body=@"${RUNNER_TEMP}/guard/comment.md" > /dev/null
+          else
+            gh api -X POST "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" -F body=@"${RUNNER_TEMP}/guard/comment.md" > /dev/null
+          fi
+          if [ "${STATUS}" != "0" ]; then
+            echo "::error::the guard found changes to read before merging; see the comment on the pull request."
+            exit 1
+          fi
