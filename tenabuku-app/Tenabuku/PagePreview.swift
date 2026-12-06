@@ -112,6 +112,16 @@ final class PagePreloader: NSObject {
 }
 
 extension PagePreloader: WKNavigationDelegate {
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        preferences: WKWebpagePreferences,
+        decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
+    ) {
+        (webView as? ArticleWebView)?.prepare(for: navigationAction, preferences: preferences)
+        decisionHandler(.allow, preferences)
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         record(error, in: webView)
     }

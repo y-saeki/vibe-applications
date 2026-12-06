@@ -22,7 +22,7 @@ configFiles:
 
 settings:
   base:
-    MARKETING_VERSION: 0.9.22
+    MARKETING_VERSION: 0.9.23
     CURRENT_PROJECT_VERSION: 1
     SWIFT_VERSION: "5.0"
 
@@ -62,4 +62,5 @@ targets:
           - EntryMute
           - HomeShelves
           - PageImage
+          - PageDisplay
     scheme: {}
