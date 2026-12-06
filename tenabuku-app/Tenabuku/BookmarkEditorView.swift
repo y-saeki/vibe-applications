@@ -163,7 +163,7 @@ private struct BookmarkForm: View {
             } header: {
                 Text("コメント")
             } footer: {
-                CommentCounter(remaining: model.draft.commentRemaining)
+                CommentCounter(remainingThirds: model.draft.commentRemainingThirds)
             }
 
             // Above the tags, whose suggestions can run to hundreds of rows.
@@ -222,24 +222,25 @@ private struct BookmarkForm: View {
                     }
                 }
                 // Hatena would cut the end off a longer comment.
-                .disabled(model.isWorking || model.draft.commentRemaining < 0)
+                .disabled(model.isWorking || model.draft.commentRemainingThirds < 0)
             }
         }
     }
 }
 
 /// How many characters the comment has left, counted the way Hatena counts
-/// them, and by how much it is over once it is too long to save.
+/// them, and by how much it is over once it is too long to save. A half-width
+/// character is a third, so the count shows one decimal place.
 private struct CommentCounter: View {
-    let remaining: Int
+    let remainingThirds: Int
 
     var body: some View {
-        if remaining < 0 {
-            Text("\(-remaining) 字多すぎます")
+        if remainingThirds < 0 {
+            Text("\(BookmarkDraft.characters(thirds: -remainingThirds)) 字多すぎます")
                 .foregroundStyle(.red)
                 .monospacedDigit()
         } else {
-            Text("残り \(remaining) 字")
+            Text("残り \(BookmarkDraft.characters(thirds: remainingThirds)) 字")
                 .monospacedDigit()
         }
     }

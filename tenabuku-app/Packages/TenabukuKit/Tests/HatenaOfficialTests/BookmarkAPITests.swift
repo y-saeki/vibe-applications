@@ -206,14 +206,29 @@ final class BookmarkDraftTests: XCTestCase {
         XCTAssertEqual(BookmarkDraft.commentLength("❤️"), 2)
     }
 
-    func testCommentRemainingGoesNegativePastTheLimit() {
+    func testCommentRemainingCountsThirdsAndGoesNegativePastTheLimit() {
         var draft = BookmarkDraft(url: page, comment: String(repeating: "あ", count: 99))
-        XCTAssertEqual(draft.commentRemaining, 1)
+        XCTAssertEqual(draft.commentRemainingThirds, 3)
+        draft.comment += "a"
+        XCTAssertEqual(draft.commentRemainingThirds, 2)
         // 99 full-width and three ASCII make exactly 100.
-        draft.comment += "abc"
-        XCTAssertEqual(draft.commentRemaining, 0)
+        draft.comment += "bc"
+        XCTAssertEqual(draft.commentRemainingThirds, 0)
+        // Each half-width character past the limit adds a third, so deleting
+        // one always moves the count.
         draft.comment += "d"
-        XCTAssertEqual(draft.commentRemaining, -1)
+        XCTAssertEqual(draft.commentRemainingThirds, -1)
+        draft.comment += "あ"
+        XCTAssertEqual(draft.commentRemainingThirds, -4)
+    }
+
+    func testCharactersShowOneDecimalPlace() {
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 300), "100.0")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 261), "87.0")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 260), "86.7")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 259), "86.3")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 1), "0.3")
+        XCTAssertEqual(BookmarkDraft.characters(thirds: 0), "0.0")
     }
 }
 

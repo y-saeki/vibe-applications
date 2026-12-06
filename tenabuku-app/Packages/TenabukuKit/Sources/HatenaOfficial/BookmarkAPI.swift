@@ -101,8 +101,19 @@ public struct BookmarkDraft: Equatable, Sendable {
     /// its server cuts saved comments to. An emoji made of several scalars
     /// counts as several characters.
     public static func commentLength(_ comment: String) -> Int {
-        let thirds = comment.unicodeScalars.reduce(0) { $0 + ($1.value < 0x100 ? 1 : 3) }
-        return (thirds + 2) / 3
+        (commentThirds(comment) + 2) / 3
+    }
+
+    /// `commentLength` before rounding, in thirds of a character.
+    public static func commentThirds(_ comment: String) -> Int {
+        comment.unicodeScalars.reduce(0) { $0 + ($1.value < 0x100 ? 1 : 3) }
+    }
+
+    /// A count of thirds as characters to one decimal place: 261 is "87.0",
+    /// 260 is "86.7" and 1 is "0.3".
+    public static func characters(thirds: Int) -> String {
+        let decimal = ["0", "3", "7"][thirds % 3]
+        return "\(thirds / 3).\(decimal)"
     }
 
     public var url: URL
@@ -123,9 +134,11 @@ public struct BookmarkDraft: Equatable, Sendable {
         self.init(url: url, comment: bookmark.comment, tags: bookmark.tags, isPrivate: bookmark.isPrivate)
     }
 
-    /// How many more characters the comment can take; negative once it is too long.
-    public var commentRemaining: Int {
-        Self.maxCommentLength - Self.commentLength(comment)
+    /// How many more thirds of a character the comment can take; negative
+    /// once it is too long. Counting in thirds, unlike `commentLength`, moves
+    /// with every half-width character typed or deleted.
+    public var commentRemainingThirds: Int {
+        Self.maxCommentLength * 3 - Self.commentThirds(comment)
     }
 
     public var canAddTag: Bool {
