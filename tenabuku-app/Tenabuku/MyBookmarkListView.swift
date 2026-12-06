@@ -207,46 +207,50 @@ struct MyBookmarkListRoute: Hashable {}
 /// their titles, bodies, URLs and comments.
 struct MyBookmarkListView: View {
     @Environment(AccountStore.self) private var accounts
+    @AppStorage(AccountIconSetting.key) private var showsAccountIcon = AccountIconSetting.defaultValue
 
     var body: some View {
-        VerticalBarReader { barsMayBeVertical in
-            let movesBack = Self.movesBackDown(barsMayBeVertical: barsMayBeVertical)
-            // The same views whichever way the bars stand, so that the list
-            // keeps what it has read when iPhone Duo opens or closes.
-            Group {
-                if let api = accounts.bookmarkAPI {
-                    MyBookmarkList(api: api)
-                } else {
-                    SignInPrompt()
-                }
+        Group {
+            if let api = accounts.bookmarkAPI {
+                MyBookmarkList(api: api)
+            } else {
+                SignInPrompt()
             }
-            .navigationTitle("マイブックマーク")
-            // In the bar's own row: with going back at the bottom, the row
-            // above the title would otherwise stand empty.
-            .toolbarTitleDisplayMode(.inlineLarge)
-            .backButtonMoved(movesBack)
-            .toolbar {
-                if movesBack {
-                    ToolbarItem(placement: .bottomBar) {
-                        BackButton()
-                    }
-                    if #available(iOS 26.0, *) {
-                        // Apart, so that going back is a glass of its own
-                        // beside the field rather than part of it.
-                        ToolbarSpacer(.fixed, placement: .bottomBar)
-                        DefaultToolbarItem(kind: .search, placement: .bottomBar)
-                    }
+        }
+        .navigationTitle("マイブックマーク")
+        // In the bar's own row: with going back at the bottom, the row
+        // above the title would otherwise stand empty.
+        .toolbarTitleDisplayMode(.inlineLarge)
+        .backButtonMoved(Self.movesBackDown)
+        .toolbar {
+            if #available(iOS 26.0, *) {
+                // The search first and going back after it, at the end of
+                // the bar: on the right of the bottom bar, or at the foot of
+                // a vertical bar. Going back then sits where the hot entry
+                // list keeps its button to this screen.
+                DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                // Apart, so that going back is a glass of its own beside
+                // the field rather than part of it.
+                ToolbarSpacer(.fixed, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    // A flame for the hot entry list, to pair with the
+                    // figure of a person on its button to this screen, and
+                    // drawn the way that button is, so that the two look
+                    // the same size.
+                    BackButton(
+                        systemImage: "flame.circle",
+                        matching: showsAccountIcon && accounts.account?.iconURL != nil ? .picture : .symbol
+                    )
                 }
             }
         }
     }
 
-    /// With bars at the top and bottom, going back sits at the bottom next to
-    /// the search field. The search field only goes to the bottom from iOS 26,
-    /// so before that the back button stays at the top too.
-    private static func movesBackDown(barsMayBeVertical: Bool) -> Bool {
-        guard #available(iOS 26.0, *) else { return false }
-        return !barsMayBeVertical
+    /// Going back sits at the bottom next to the search, whichever way the
+    /// bars stand. The search only goes to the bottom from iOS 26, so before
+    /// that the back button stays at the top too.
+    private static var movesBackDown: Bool {
+        if #available(iOS 26.0, *) { true } else { false }
     }
 }
 
