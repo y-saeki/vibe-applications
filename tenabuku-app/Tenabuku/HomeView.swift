@@ -101,19 +101,25 @@ struct HomeView: View {
         withTransaction(transaction) { path.append(item) }
     }
 
-    /// At the top of a vertical bar, and otherwise in the middle of the
-    /// bottom bar, where a thumb reaches it.
+    /// At the bottom right, where a thumb reaches it: the foot of a vertical
+    /// bar, or the trailing end of the bottom bar. My bookmarks puts its
+    /// button back to this screen in the same place, so going back and forth
+    /// is one spot under the thumb.
     @ToolbarContentBuilder
     private func myBookmarksItem(barsMayBeVertical: Bool) -> some ToolbarContent {
         if barsMayBeVertical {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .bottomBar) {
+                myBookmarksLink
+            }
+        } else if #available(iOS 26.0, *) {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
                 myBookmarksLink
             }
         } else {
             ToolbarItemGroup(placement: .bottomBar) {
                 Spacer()
                 myBookmarksLink
-                Spacer()
             }
         }
     }

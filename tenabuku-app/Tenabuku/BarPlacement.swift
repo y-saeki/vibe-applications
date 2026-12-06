@@ -58,12 +58,14 @@ extension View {
     }
 }
 
-/// The system's back button, for a bar of the screen's own choosing.
+/// The system's back button, for a bar of the screen's own choosing, with
+/// the screen's own symbol where it names the screen going back to.
 struct BackButton: View {
+    var systemImage = "chevron.backward"
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Button("戻る", systemImage: "chevron.backward") { dismiss() }
+        Button("戻る", systemImage: systemImage) { dismiss() }
     }
 }
 
