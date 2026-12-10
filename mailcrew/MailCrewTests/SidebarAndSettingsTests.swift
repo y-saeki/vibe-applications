@@ -95,6 +95,18 @@ final class SidebarAndSettingsTests: XCTestCase {
         XCTAssertEqual(core.inboxCalls.count, 1)
     }
 
+    func testAnotherTabStartsTheStripAtItsFirstCardButAReloadKeepsItsPlace() async {
+        let model = await started(cards: [card("t1")])
+        let starts = model.stripStarts
+        await model.load()
+        XCTAssertEqual(model.stripStarts, starts)
+        core.inboxAnswers = [page([card("t2")])]
+        await model.select(view: AppModel.setAsideView)
+        XCTAssertEqual(model.stripStarts, starts + 1)
+        await model.select(view: AppModel.setAsideView)
+        XCTAssertEqual(model.stripStarts, starts + 1)
+    }
+
     func testTheEmptyStripSaysWhatItWasFetchedFor() async {
         let model = await started()
         XCTAssertEqual(model.emptyState.title, "受信トレイは空です")
@@ -137,11 +149,21 @@ final class SidebarAndSettingsTests: XCTestCase {
         XCTAssertNil(model.notice)
     }
 
+    func testArchiveAllStartsTheNextPageAtItsFirstCard() async {
+        let model = await started(cards: [card("t1"), card("t2")])
+        let starts = model.stripStarts
+        core.inboxAnswers = [page([card("t3")])]
+        await model.archiveAll()
+        XCTAssertEqual(model.stripStarts, starts + 1)
+    }
+
     func testArchiveAllThatFailsKeepsTheStrip() async {
         let model = await started(cards: [card("t1"), card("t2")])
         core.actionError = .Network(message: "つながりません")
+        let starts = model.stripStarts
         await model.archiveAll()
         XCTAssertEqual(model.cards.map(\.id), ["t1", "t2"])
+        XCTAssertEqual(model.stripStarts, starts)
         XCTAssertEqual(core.inboxCalls.count, 1)
         XCTAssertEqual(model.notice, "つながりません")
     }
