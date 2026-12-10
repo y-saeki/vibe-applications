@@ -63,6 +63,10 @@ final class AppModel {
 
     /// Set while まとめて完了 waits for Gmail.
     private(set) var archivingAll = false
+    /// Goes up each time the strip is filled with a page that starts afresh
+    /// (the next page after まとめて完了, or another tab), so the strip
+    /// scrolls back to its first card.
+    private(set) var stripStarts = 0
 
     /// Set while the settings' sign-in waits for the browser.
     private(set) var addingAccount = false
@@ -86,6 +90,8 @@ final class AppModel {
     @ObservationIgnored private var brandLookups: [String: Task<Void, Never>] = [:]
     /// Set when a load is asked for while one is running, so the newer one wins.
     @ObservationIgnored private var loadAgain = false
+    /// Set when the next cards the strip gets should be shown from the first.
+    @ObservationIgnored private var startStripOnLoad = false
     /// The bodies on their way, by `Card.bodyKey`.
     @ObservationIgnored private var fetching: Set<String> = []
 
@@ -255,6 +261,10 @@ final class AppModel {
                 }
                 if loadAgain { continue }
                 cards = page.cards
+                if startStripOnLoad {
+                    startStripOnLoad = false
+                    stripStarts += 1
+                }
                 shownFilter = filter
                 mailbox = filter?.mailbox ?? .inbox
                 forgetBodiesOffTheStrip()
@@ -290,6 +300,7 @@ final class AppModel {
     func select(view id: String) async {
         guard id != activeView, Self.tabExists(id, views: views) else { return }
         activeView = id
+        startStripOnLoad = true
         await load()
     }
 
@@ -373,6 +384,7 @@ final class AppModel {
             await fail(failure)
             return
         }
+        startStripOnLoad = true
         await load()
         if let failure = failures.first { await fail(failure) }
     }

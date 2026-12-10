@@ -134,6 +134,9 @@ struct StripView: View {
                 }
             }
             .scrollTargetBehavior(.viewAligned)
+            // A new page or another tab starts at its first card, rather
+            // than where the previous cards were left.
+            .id(model.stripStarts)
             .overlay(alignment: .leading) {
                 // Always there, so it narrows with the gap as the cards
                 // spring back instead of fading out over the first card.
