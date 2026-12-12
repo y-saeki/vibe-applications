@@ -16,6 +16,8 @@ import PackageDescription
 // HomeShelves is another: which shelves the home screen shows, in what order.
 // PageImage reads the image a web page names for itself (`og:image`), for
 // entries Hatena has no image for; it talks to the page's own site, not Hatena.
+// PageDisplay keeps how the browser shows each site (zoom, desktop pages), on
+// the device.
 // The package has no third-party dependencies and builds on Linux as well, so
 // `swift test` runs anywhere a Swift toolchain does.
 let package = Package(
@@ -30,6 +32,7 @@ let package = Package(
         .library(name: "EntryMute", targets: ["EntryMute"]),
         .library(name: "HomeShelves", targets: ["HomeShelves"]),
         .library(name: "PageImage", targets: ["PageImage"]),
+        .library(name: "PageDisplay", targets: ["PageDisplay"]),
     ],
     targets: [
         .target(name: "HatenaShared"),
@@ -40,6 +43,7 @@ let package = Package(
         .target(name: "EntryMute"),
         .target(name: "HomeShelves", dependencies: ["HatenaFeed"]),
         .target(name: "PageImage", dependencies: ["HatenaShared"]),
+        .target(name: "PageDisplay"),
         // Stub transport shared by the test targets; not part of any product.
         .target(name: "HatenaTestSupport", dependencies: ["HatenaShared"]),
         .testTarget(name: "HatenaSharedTests", dependencies: ["HatenaShared", "HatenaTestSupport"]),
@@ -50,5 +54,6 @@ let package = Package(
         .testTarget(name: "EntryMuteTests", dependencies: ["EntryMute"]),
         .testTarget(name: "HomeShelvesTests", dependencies: ["HomeShelves"]),
         .testTarget(name: "PageImageTests", dependencies: ["PageImage", "HatenaTestSupport"]),
+        .testTarget(name: "PageDisplayTests", dependencies: ["PageDisplay"]),
     ]
 )
