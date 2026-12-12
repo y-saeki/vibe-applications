@@ -20,7 +20,7 @@ path = "src/bin/uniffi-bindgen-swift.rs"
 required-features = ["ffi-bindgen"]
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Foundation_Numerics",
   "Wdk_System_SystemInformation",
   "Win32_Foundation",
