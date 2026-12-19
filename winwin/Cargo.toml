@@ -22,10 +22,10 @@ path = "src/bin/uniffi-bindgen-swift.rs"
 required-features = ["ffi-bindgen"]
 
 [build-dependencies]
-windows-reactor-setup = "0.100"
+windows-reactor-setup = "0.101"
 
 [target.'cfg(windows)'.dependencies]
-windows-reactor = "0.100"
+windows-reactor = "0.101"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
