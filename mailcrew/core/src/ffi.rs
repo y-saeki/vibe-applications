@@ -56,9 +56,9 @@ async fn on_runtime<T: Send + 'static>(
 
 // --- Errors ------------------------------------------------------------------
 
-/// Why a call failed. The variant is what the app acts on: `SignedOut` sends
-/// it back to the sign-in screen,
-/// everything else is shown as a notice with `message`.
+/// Why a call failed. The variant is what the app acts on: `SignedOut` has
+/// it offer a new sign-in for the account, everything else is shown as a
+/// notice with `message`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum MailCrewError {
     /// No account is stored, or Google no longer accepts the stored one.
@@ -508,6 +508,16 @@ pub struct MailCrew {
     core: Arc<Core>,
 }
 
+impl MailCrew {
+    fn waiting(&self, pending: PendingSignIn) -> Arc<SignIn> {
+        Arc::new(SignIn {
+            core: self.core.clone(),
+            url: pending.url.clone(),
+            pending: Mutex::new(Some(pending)),
+        })
+    }
+}
+
 #[uniffi::export]
 impl MailCrew {
     /// `config_dir` is where the views, the senders whose images are shown
@@ -537,11 +547,24 @@ impl MailCrew {
         let core = self.core.clone();
         let pending =
             on_runtime(async move { core.start_sign_in(client_id, client_secret).await }).await?;
-        Ok(Arc::new(SignIn {
-            core: self.core.clone(),
-            url: pending.url.clone(),
-            pending: Mutex::new(Some(pending)),
-        }))
+        Ok(self.waiting(pending))
+    }
+
+    /// The accounts Google no longer accepts the sign-in of, as far as the
+    /// calls made so far have told. They stay signed-in addresses until they
+    /// are removed.
+    pub async fn expired_accounts(&self) -> Result<Vec<String>, MailCrewError> {
+        let core = self.core.clone();
+        on_runtime(async move { core.expired_accounts().await }).await
+    }
+
+    /// Gets a sign-in ready for an account that is already here, with the
+    /// client it signed in with before. `finish()` fails, and changes
+    /// nothing, when somebody else signs in.
+    pub async fn start_sign_in_again(&self, account: String) -> Result<Arc<SignIn>, MailCrewError> {
+        let core = self.core.clone();
+        let pending = on_runtime(async move { core.start_sign_in_again(&account).await }).await?;
+        Ok(self.waiting(pending))
     }
 
     /// Gives up the sign-in that is waiting for the browser, if any. Its

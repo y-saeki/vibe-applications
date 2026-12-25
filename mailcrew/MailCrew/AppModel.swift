@@ -18,10 +18,17 @@ final class AppModel {
     private(set) var screen: Screen = .starting
     /// The signed-in addresses, in the order they were added.
     private(set) var accounts: [String] = []
+    /// The accounts Google no longer accepts the sign-in of. They stay in
+    /// `accounts`, and have no cards until they sign in again.
+    private(set) var expiredAccounts: [String] = []
+    /// The account whose 再ログイン waits for the browser.
+    private(set) var signingInAgain: String?
+    /// Why the last 再ログイン failed.
+    private(set) var signInAgainError: String?
 
     /// Set while a sign-in waits for the browser.
     private(set) var signingIn = false
-    /// Why the last sign-in failed, or why the app came back to the sign-in.
+    /// Why the last sign-in failed, or why the accounts could not be read.
     private(set) var signInError: String?
 
     /// The threads on the strip, newest first.
@@ -228,8 +235,58 @@ final class AppModel {
         Task { await core.cancelSignIn() }
     }
 
+    /// 再ログイン: signs an expired account in again, with the client the Rust
+    /// side kept for it, and fetches the strip with its mail.
+    func signInAgain(_ account: String) async {
+        guard !changingAccounts else { return }
+        signInAgainError = nil
+        signingInAgain = account
+        defer { signingInAgain = nil }
+        do {
+            let pending = try await core.startSignInAgain(account: account)
+            guard let url = URL(string: pending.url()) else {
+                signInAgainError = "ログインのページを開けませんでした"
+                await core.cancelSignIn()
+                return
+            }
+            openURL(url)
+            _ = try await pending.finish()
+        } catch MailCrewError.Cancelled {
+            return
+        } catch {
+            signInAgainError = Self.message(of: error)
+            return
+        }
+        // It may say to sign in again, which is done.
+        notice = nil
+        await refreshExpired()
+        await load()
+    }
+
+    /// Set while an account is being added, removed or signed in again. The
+    /// Rust side waits for one sign-in at a time.
+    var changingAccounts: Bool {
+        signingInAgain != nil || addingAccount || removingAccount != nil
+    }
+
+    /// Whether the strip is empty because every account it shows has to sign
+    /// in again, rather than because there is no mail.
+    var needsSignInAgain: Bool {
+        guard cards.isEmpty, let shownFilter else { return false }
+        let shown = shownFilter.accounts.isEmpty ? accounts : shownFilter.accounts
+        return !shown.isEmpty && shown.allSatisfy(expiredAccounts.contains)
+    }
+
+    /// Asks which accounts have expired. When that cannot be told, what was
+    /// known holds.
+    private func refreshExpired() async {
+        if let expired = try? await core.expiredAccounts() { expiredAccounts = expired }
+    }
+
     private func showSignIn(message: String?) {
         cards = []
+        expiredAccounts = []
+        signInAgainError = nil
         activeView = Self.inboxView
         bodies = [:]
         remoteImagesShown = []
@@ -259,6 +316,7 @@ final class AppModel {
                 } else {
                     InboxPage(cards: [], failures: [])
                 }
+                await refreshExpired()
                 if loadAgain { continue }
                 cards = page.cards
                 if startStripOnLoad {
@@ -269,7 +327,7 @@ final class AppModel {
                 mailbox = filter?.mailbox ?? .inbox
                 forgetBodiesOffTheStrip()
                 refreshLabels()
-                await report(page.failures)
+                report(page.failures)
             } catch {
                 await fail(error)
             }
@@ -389,44 +447,22 @@ final class AppModel {
         if let failure = failures.first { await fail(failure) }
     }
 
-    /// Says which accounts did not answer; the others' cards are shown all the same.
-    private func report(_ failures: [AccountFailure]) async {
+    /// Says which accounts did not answer; the others' cards are shown all the
+    /// same. An expired account has its 再ログイン on the screen instead.
+    private func report(_ failures: [AccountFailure]) {
+        let failures = failures.filter { $0.kind != .signedOut }
         guard !failures.isEmpty else { return }
-        let message = failures.map { "\($0.account): \($0.message)" }.joined(separator: "\n")
-        // An account Google no longer accepts has been removed on the Rust side.
-        if failures.contains(where: { $0.kind == .signedOut }) {
-            await signedOut(message: message)
-        } else {
-            notice = message
-        }
+        notice = failures.map { "\($0.account): \($0.message)" }.joined(separator: "\n")
     }
 
+    /// Says why something failed. When it is because Google no longer accepts
+    /// an account, its cards leave the strip until it signs in again.
     private func fail(_ error: Error) async {
-        let message = Self.message(of: error)
-        if case MailCrewError.SignedOut = error {
-            await signedOut(message: message)
-        } else {
-            notice = message
-        }
-    }
-
-    /// Google no longer accepts an account. Back to the sign-in when nobody
-    /// is left; otherwise the cards of the accounts that went leave the strip.
-    private func signedOut(message: String) async {
-        do {
-            accounts = try await core.accountEmails()
-        } catch {
-            notice = Self.message(of: error)
-            return
-        }
-        if accounts.isEmpty {
-            showSignIn(message: message)
-        } else {
-            cards.removeAll { !accounts.contains($0.account) }
-            labels = labels.filter { accounts.contains($0.key) }
-            forgetBodiesOffTheStrip()
-            notice = message
-        }
+        notice = Self.message(of: error)
+        guard case MailCrewError.SignedOut = error else { return }
+        await refreshExpired()
+        cards.removeAll { expiredAccounts.contains($0.account) }
+        forgetBodiesOffTheStrip()
     }
 
     // MARK: Bodies
@@ -887,6 +923,7 @@ final class AppModel {
 
     /// Asks who is signed in now, and fetches the strip again for them.
     private func accountsChanged() async {
+        signInAgainError = nil
         do {
             accounts = try await core.accountEmails()
         } catch {

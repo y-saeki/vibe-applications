@@ -79,7 +79,9 @@ are `accounts.json` in the config folder, mode 0600, not the Keychain: the app i
 with a certificate Apple issued, so the Keychain asked for the password after every update.
 Do not move them back into the Keychain until the app is signed with a Developer ID. Up to
 0.8.0 they were the Keychain entry `all-accounts`, and before 0.4 the Windows layout; whatever
-is in the Keychain is read once, written to the file and deleted. On Windows, whose entries are
+is in the Keychain is read once, written to the file and deleted. A sign-in Google no longer
+accepts is never a reason to delete an account: its record also holds the OAuth client, which
+signing in again needs. Only 削除 in the settings removes one. On Windows, whose entries are
 capped at 2,560 bytes, they are one Credential Manager entry per account plus an `accounts`
 index, and `google-account`, the pre-0.2 single account, is read once and moved.
 
@@ -105,6 +107,7 @@ covers it changes in the same commit:
 |---|---|
 | A field on `Card` or `MessageContent` (`core/src/card.rs`) | `mod tests` in `card.rs`, the record in `ffi.rs`, and `FakeCore` |
 | How accounts are stored, or the inbox of several accounts is merged | `mod tests` in `core/src/credentials.rs` and `core/src/accounts.rs` |
+| When a sign-in counts as expired, or how an account signs in again | `mod tests` in `core/src/gmail.rs`, `accounts.rs`, `service.rs` and `auth.rs` |
 | How the senders whose images are always shown are stored | `mod tests` in `core/src/image_senders.rs` |
 | What the sanitiser removes or keeps, or how embedded images are put in | `mod tests` in `core/src/sanitize.rs` |
 | Which parts are attachments or embedded images | `mod tests` in `core/src/mime.rs` and `card.rs` |

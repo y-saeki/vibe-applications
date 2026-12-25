@@ -52,11 +52,14 @@ pub fn random_state() -> String {
     URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>())
 }
 
+/// Google's sign-in page. `login_hint` is the address to sign in with when it
+/// is known, which Google picks or fills in.
 pub fn authorization_url(
     client_id: &str,
     redirect_uri: &str,
     challenge: &str,
     state: &str,
+    login_hint: Option<&str>,
 ) -> String {
     let mut url = Url::parse(AUTH_ENDPOINT).expect("the endpoint is a valid URL");
     url.query_pairs_mut()
@@ -71,6 +74,9 @@ pub fn authorization_url(
         // a second time replaces a lost one rather than coming back without.
         .append_pair("access_type", "offline")
         .append_pair("prompt", "consent");
+    if let Some(email) = login_hint {
+        url.query_pairs_mut().append_pair("login_hint", email);
+    }
     url.into()
 }
 
@@ -287,6 +293,7 @@ mod tests {
             "http://127.0.0.1:5000",
             "chal",
             "st",
+            None,
         ))
         .unwrap();
         let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
@@ -298,6 +305,15 @@ mod tests {
         assert_eq!(params["code_challenge_method"], "S256");
         assert_eq!(params["state"], "st");
         assert_eq!(params["access_type"], "offline");
+        assert!(!params.contains_key("login_hint"));
+    }
+
+    #[test]
+    fn signing_in_again_names_the_account() {
+        let url = authorization_url("id", "http://127.0.0.1:5000", "chal", "st", Some("a+b@x"));
+        let url = Url::parse(&url).unwrap();
+        let hint = url.query_pairs().find(|(key, _)| key == "login_hint");
+        assert_eq!(hint.unwrap().1, "a+b@x");
     }
 
     #[test]

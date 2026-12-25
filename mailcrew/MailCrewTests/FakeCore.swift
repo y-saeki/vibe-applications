@@ -13,10 +13,14 @@ final class FakeCore: MailCrewProtocol, @unchecked Sendable {
 
     @Guarded var accounts: [String] = []
     @Guarded var accountsError: MailCrewError?
+    /// The accounts Google no longer accepts.
+    @Guarded var expired: [String] = []
     /// Answers to `listInbox`, one per call, in order.
     @Guarded var inboxAnswers: [Result<InboxPage, MailCrewError>] = []
     @Guarded var startSignInError: MailCrewError = .Internal(message: "not scripted")
     @Guarded private(set) var inboxCalls: [(accounts: [String], mailbox: Mailbox, query: String)] = []
+    /// The accounts `startSignInAgain` was asked for. It throws `startSignInError` too.
+    @Guarded private(set) var signInAgainCalls: [String] = []
     @Guarded private(set) var cancelledSignIns = 0
     /// Answers to `getMessage`, by message id. One that is missing fails.
     @Guarded var messages: [String: Result<MessageContent, MailCrewError>] = [:]
@@ -83,6 +87,17 @@ final class FakeCore: MailCrewProtocol, @unchecked Sendable {
     func startSignIn(clientId: String?, clientSecret: String?) async throws -> SignIn {
         return try lock.withLock {
             // A real `SignIn` waits on Google, which the tests cannot reach.
+            throw startSignInError
+        }
+    }
+
+    func expiredAccounts() async throws -> [String] {
+        lock.withLock { expired.filter(accounts.contains) }
+    }
+
+    func startSignInAgain(account: String) async throws -> SignIn {
+        return try lock.withLock {
+            signInAgainCalls.append(account)
             throw startSignInError
         }
     }

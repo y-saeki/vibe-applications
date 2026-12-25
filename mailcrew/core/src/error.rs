@@ -1,6 +1,6 @@
 //! The one error type every call into `Core` returns. `ffi` turns it into
-//! `MailCrewError`, and `kind` is what the app acts on: `signedOut` sends it
-//! back to the sign-in screen, everything else is shown as a notice.
+//! `MailCrewError`, and `kind` is what the app acts on: `signedOut` has it
+//! offer a new sign-in, everything else is shown as a notice.
 
 use serde::Serialize;
 

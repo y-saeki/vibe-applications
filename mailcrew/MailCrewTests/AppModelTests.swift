@@ -62,33 +62,73 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(model.showsAccounts)
     }
 
-    func testAnAccountGoogleNoLongerAcceptsLeavesTheStrip() async {
-        core.accounts = ["a@example.com", "b@example.com"]
-        let model = model()
-        await model.start()
-        // The Rust side removed b@ before it answered.
-        core.accounts = ["a@example.com"]
-        core.inboxAnswers = [.success(InboxPage(
-            cards: [card("t1"), card("t2", account: "b@example.com")],
-            failures: [AccountFailure(account: "b@example.com", kind: .signedOut, message: "ログインし直してください")]
-        ))]
-        await model.load()
-        XCTAssertEqual(model.screen, .inbox)
-        XCTAssertEqual(model.cards.map(\.key), ["a@example.com\nt1"])
-        XCTAssertEqual(model.notice, "b@example.com: ログインし直してください")
-        XCTAssertFalse(model.showsAccounts)
+    private func signedOut(_ account: String) -> AccountFailure {
+        AccountFailure(account: account, kind: .signedOut, message: "ログインし直してください")
     }
 
-    func testTheLastAccountSignedOutGoesBackToTheSignIn() async {
-        core.accounts = ["a@example.com"]
+    func testAnExpiredAccountStaysAndAsksToSignInAgain() async {
+        core.accounts = ["a@example.com", "b@example.com"]
+        core.expired = ["b@example.com"]
+        core.inboxAnswers = [.success(InboxPage(cards: [card("t1")], failures: [signedOut("b@example.com")]))]
         let model = model()
         await model.start()
-        core.accounts = []
-        core.inboxAnswers = [.failure(.SignedOut(message: "ログインし直してください"))]
+        XCTAssertEqual(model.screen, .inbox)
+        XCTAssertEqual(model.accounts, ["a@example.com", "b@example.com"])
+        XCTAssertEqual(model.expiredAccounts, ["b@example.com"])
+        XCTAssertEqual(model.cards.map(\.id), ["t1"])
+        XCTAssertFalse(model.needsSignInAgain)
+        XCTAssertNil(model.notice)
+    }
+
+    func testEveryAccountExpiredStaysInTheInboxAndAsksToSignInAgain() async {
+        core.accounts = ["a@example.com"]
+        core.expired = ["a@example.com"]
+        core.inboxAnswers = [.success(InboxPage(cards: [], failures: [signedOut("a@example.com")]))]
+        let model = model()
+        await model.start()
+        XCTAssertEqual(model.screen, .inbox)
+        XCTAssertTrue(model.needsSignInAgain)
+        // It signed in again.
+        core.expired = []
         await model.load()
-        XCTAssertEqual(model.screen, .signIn)
-        XCTAssertEqual(model.signInError, "ログインし直してください")
-        XCTAssertTrue(model.cards.isEmpty)
+        XCTAssertFalse(model.needsSignInAgain)
+        XCTAssertTrue(model.expiredAccounts.isEmpty)
+    }
+
+    func testAnActionThatFindsTheAccountExpiredTakesItsCardsOffAndSaysWhy() async {
+        core.accounts = ["a@example.com", "b@example.com"]
+        core.inboxAnswers = [.success(InboxPage(
+            cards: [card("t1"), card("t2", account: "b@example.com"), card("t3", account: "b@example.com")],
+            failures: []
+        ))]
+        let model = model()
+        await model.start()
+        core.expired = ["b@example.com"]
+        core.actionError = .SignedOut(message: "ログインし直してください")
+        await model.archive(model.cards[1])
+        XCTAssertEqual(model.cards.map(\.id), ["t1"])
+        XCTAssertEqual(model.expiredAccounts, ["b@example.com"])
+        XCTAssertEqual(model.notice, "ログインし直してください")
+        XCTAssertEqual(model.screen, .inbox)
+    }
+
+    func testSigningInAgainNamesTheAccountAndSaysWhyItFailed() async {
+        core.accounts = ["a@example.com", "b@example.com"]
+        core.expired = ["b@example.com"]
+        core.startSignInError = .Network(message: "つながりません")
+        let model = model()
+        await model.start()
+        await model.signInAgain("b@example.com")
+        XCTAssertEqual(core.signInAgainCalls, ["b@example.com"])
+        XCTAssertEqual(model.signInAgainError, "つながりません")
+        XCTAssertNil(model.signingInAgain)
+        XCTAssertFalse(model.changingAccounts)
+        XCTAssertEqual(model.expiredAccounts, ["b@example.com"])
+        XCTAssertTrue(opened.isEmpty)
+
+        core.startSignInError = .Cancelled(message: "中止しました")
+        await model.signInAgain("b@example.com")
+        XCTAssertNil(model.signInAgainError)
     }
 
     func testAFailedLoadKeepsTheCardsAndSaysWhy() async {
