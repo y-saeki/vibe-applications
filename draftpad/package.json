@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
-    "@tauri-apps/cli": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.0"
