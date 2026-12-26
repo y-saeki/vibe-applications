@@ -32,13 +32,30 @@ struct SettingsView: View {
         Section("アカウント") {
             ForEach(model.accounts, id: \.self) { account in
                 HStack {
-                    Text(account)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(account)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if model.expiredAccounts.contains(account) {
+                            Label("ログインが切れています", systemImage: "exclamationmark.triangle.fill")
+                                .symbolRenderingMode(.multicolor)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Spacer()
+                    if model.expiredAccounts.contains(account) {
+                        SignInAgainButton(model: model, account: account)
+                    }
                     Button("削除") { Task { await model.removeAccount(account) } }
-                        .disabled(model.removingAccount != nil || model.addingAccount)
+                        .disabled(model.changingAccounts)
                 }
+            }
+
+            if let error = model.signInAgainError {
+                Text(error)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
             }
 
             DisclosureGroup("別の OAuth クライアントでログインする", isExpanded: $otherClient) {
@@ -75,7 +92,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                .disabled(model.removingAccount != nil)
+                .disabled(model.changingAccounts)
             }
         }
     }

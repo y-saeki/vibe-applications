@@ -103,6 +103,19 @@ impl Accounts {
             .collect())
     }
 
+    /// The accounts Google no longer accepts the sign-in of, as far as the
+    /// requests made so far have told. They stay in the list, with the client
+    /// they signed in with, until the user signs in again or removes them.
+    pub async fn expired(&self) -> Result<Vec<String>> {
+        Ok(self
+            .all()
+            .await?
+            .iter()
+            .filter(|gmail| gmail.is_expired())
+            .map(|gmail| gmail.email().to_string())
+            .collect())
+    }
+
     /// The account with this address.
     pub async fn get(&self, email: &str) -> Result<Arc<Gmail>> {
         self.all()
@@ -146,17 +159,6 @@ impl Accounts {
         self.replace(&mut list, next).await
     }
 
-    /// Forgets the account when `result` says Google no longer accepts it;
-    /// keeping it would only fail again.
-    pub async fn check<T>(&self, email: &str, result: Result<T>) -> Result<T> {
-        if let Err(err) = &result {
-            if err.kind == ErrorKind::SignedOut {
-                let _ = self.remove(email).await;
-            }
-        }
-        result
-    }
-
     /// The newest `PAGE_SIZE` threads of `mailbox` across `emails` (every
     /// account when it is empty), newest first.
     pub async fn inbox(
@@ -178,7 +180,7 @@ impl Accounts {
         let mut pages = Vec::new();
         let mut failures = Vec::new();
         for (gmail, result) in chosen.iter().zip(results) {
-            match self.check(gmail.email(), result).await {
+            match result {
                 Ok(cards) => pages.push(cards),
                 Err(err) => failures.push(AccountFailure {
                     account: gmail.email().to_string(),
@@ -261,5 +263,27 @@ mod tests {
     fn a_tie_keeps_the_order_it_came_in() {
         let merged = newest(vec![vec![card("a1", "a", 5)], vec![card("b1", "b", 5)]], 10);
         assert_eq!(ids(&merged), vec!["a1", "b1"]);
+    }
+
+    #[tokio::test]
+    async fn an_expired_account_keeps_its_place_and_its_client() {
+        let gmail = |email: &str| {
+            let account = Account {
+                client_id: format!("client of {email}"),
+                client_secret: "s".into(),
+                refresh_token: "r".into(),
+                email: email.into(),
+            };
+            Arc::new(Gmail::new(gmail::http_client(), account, None))
+        };
+        let accounts = Accounts::new(PathBuf::new());
+        *accounts.list.lock().await = Some(vec![gmail("a@x"), gmail("b@x")]);
+        assert!(accounts.expired().await.unwrap().is_empty());
+
+        accounts.get("a@x").await.unwrap().expire();
+        assert_eq!(accounts.expired().await.unwrap(), vec!["a@x"]);
+        assert_eq!(accounts.emails().await.unwrap(), vec!["a@x", "b@x"]);
+        let client = accounts.first_client().await.unwrap().unwrap();
+        assert_eq!(client.0, "client of a@x");
     }
 }
