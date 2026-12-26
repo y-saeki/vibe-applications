@@ -26,10 +26,10 @@
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.0"
+    "typescript": "^7.1.2"
   }
 }
