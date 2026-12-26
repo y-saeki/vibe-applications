@@ -18,10 +18,10 @@ resvg = "0.50"
 
 [build-dependencies]
 resvg = "0.50"
-windows-reactor-setup = "0.100"
+windows-reactor-setup = "0.101"
 
 [target.'cfg(windows)'.dependencies]
-windows-reactor = "0.100"
+windows-reactor = "0.101"
 windows = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
