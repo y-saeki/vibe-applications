@@ -57,6 +57,20 @@ final class MailCrewCoreTests: XCTestCase {
         XCTAssertFalse(saved.brandLogos)
     }
 
+    func testOnlyAnAccountThatIsHereCanSignInAgain() async throws {
+        // An empty file, so the Keychain is not read.
+        try Data("[]".utf8).write(to: configDir.appendingPathComponent("accounts.json"))
+        let core = MailCrew(configDir: configDir.path)
+        let expired = try await core.expiredAccounts()
+        XCTAssertEqual(expired, [])
+        do {
+            _ = try await core.startSignInAgain(account: "a@example.com")
+            XCTFail("an account that is not here started a sign-in")
+        } catch MailCrewError.SignedOut(let message) {
+            XCTAssertTrue(message.contains("a@example.com"))
+        }
+    }
+
     func testAnErrorComesBackAsMailCrewError() async {
         // A file where the config folder should be: writing under it fails.
         let file = configDir.appendingPathComponent("not-a-folder")

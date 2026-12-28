@@ -3,6 +3,7 @@
 //! signed-in account.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::{StreamExt, TryStreamExt};
@@ -10,7 +11,7 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::auth::{self, AccessToken};
+use crate::auth::{self, AccessToken, TokenResponse};
 use crate::card::{self, Attachment, Card, Message, MessageContent, PartSource, Thread};
 use crate::credentials::Account;
 use crate::error::{CommandError, ErrorKind, Result};
@@ -73,6 +74,9 @@ pub struct Gmail {
     http: reqwest::Client,
     account: Account,
     token: Mutex<Option<AccessToken>>,
+    /// Set while Google turns the refresh token down. Only a new sign-in
+    /// helps, but the account and its OAuth client are kept for it.
+    expired: AtomicBool,
     set_aside: Mutex<Option<String>>,
     /// Threads already fetched, so that a reload or another view asks Gmail
     /// only for the threads that changed.
@@ -147,6 +151,7 @@ impl Gmail {
             http,
             account,
             token: Mutex::new(token),
+            expired: AtomicBool::new(false),
             set_aside: Mutex::new(None),
             cache: Mutex::new(HashMap::new()),
             contents: Mutex::new(HashMap::new()),
@@ -159,6 +164,37 @@ impl Gmail {
 
     pub fn email(&self) -> &str {
         &self.account.email
+    }
+
+    /// Whether Google turned the sign-in down when it was last renewed.
+    pub fn is_expired(&self) -> bool {
+        self.expired.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub fn expire(&self) {
+        self.expired.store(true, Ordering::Relaxed);
+    }
+
+    /// Takes note of how renewing the access token went.
+    fn renewed(&self, result: Result<TokenResponse>) -> Result<AccessToken> {
+        match result {
+            Ok(response) => {
+                self.expired.store(false, Ordering::Relaxed);
+                Ok(AccessToken::from_response(&response))
+            }
+            Err(err) if err.kind == ErrorKind::SignedOut && !self.account.email.is_empty() => {
+                self.expired.store(true, Ordering::Relaxed);
+                Err(CommandError::new(
+                    ErrorKind::SignedOut,
+                    format!(
+                        "{} のログインが切れました。もう一度ログインしてください",
+                        self.account.email
+                    ),
+                ))
+            }
+            Err(err) => Err(err),
+        }
     }
 
     /// An access token, renewed from the refresh token when it has run out or
@@ -177,18 +213,8 @@ impl Gmail {
             &account.client_secret,
             &account.refresh_token,
         )
-        .await
-        .map_err(|err| match err.kind {
-            ErrorKind::SignedOut if !account.email.is_empty() => CommandError::new(
-                ErrorKind::SignedOut,
-                format!(
-                    "{} のログインが切れました。もう一度ログインしてください",
-                    account.email
-                ),
-            ),
-            _ => err,
-        })?;
-        let fresh = AccessToken::from_response(&response);
+        .await;
+        let fresh = self.renewed(response)?;
         let value = fresh.value.clone();
         *token = Some(fresh);
         Ok(value)
@@ -569,6 +595,38 @@ mod tests {
         assert_eq!(inbox, Mailbox::Inbox);
         assert_eq!(set_aside, Mailbox::SetAside);
         assert_eq!(Mailbox::default(), Mailbox::Inbox);
+    }
+
+    #[test]
+    fn a_sign_in_google_turns_down_is_expired_until_one_works() {
+        let account = Account {
+            client_id: "id".into(),
+            client_secret: "s".into(),
+            refresh_token: "r".into(),
+            email: "a@x".into(),
+        };
+        let gmail = Gmail::new(http_client(), account.clone(), None);
+        assert!(!gmail.is_expired());
+
+        let refused = CommandError::new(ErrorKind::SignedOut, "x");
+        let err = gmail.renewed(Err(refused)).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::SignedOut);
+        assert!(err.message.starts_with("a@x "));
+        assert!(gmail.is_expired());
+        assert_eq!(gmail.account(), &account);
+
+        // Not reaching Google says nothing about the sign-in.
+        let offline = CommandError::new(ErrorKind::Network, "x");
+        assert!(gmail.renewed(Err(offline)).is_err());
+        assert!(gmail.is_expired());
+
+        let response = TokenResponse {
+            access_token: "t".into(),
+            expires_in: 3600,
+            refresh_token: None,
+        };
+        assert!(gmail.renewed(Ok(response)).is_ok());
+        assert!(!gmail.is_expired());
     }
 
     #[test]

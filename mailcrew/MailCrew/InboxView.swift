@@ -64,14 +64,33 @@ struct StripView: View {
 
     var body: some View {
         Group {
-            if model.cards.isEmpty && !model.loading {
-                ContentUnavailableView(
-                    model.emptyState.title,
-                    systemImage: "tray",
-                    description: Text(model.emptyState.lead)
-                )
+            if model.needsSignInAgain {
+                ContentUnavailableView {
+                    Label("ログインが切れています", systemImage: "person.crop.circle.badge.exclamationmark")
+                } description: {
+                    Text("Google にもう一度ログインすると、メールが表示されます。")
+                } actions: {
+                    SignInAgainList(model: model)
+                        .frame(width: 440)
+                }
             } else {
-                strip
+                VStack(spacing: 0) {
+                    if !model.expiredAccounts.isEmpty {
+                        SignInAgainList(model: model)
+                            .padding(Self.gap)
+                            .background(.bar)
+                        Divider()
+                    }
+                    if model.cards.isEmpty && !model.loading {
+                        ContentUnavailableView(
+                            model.emptyState.title,
+                            systemImage: "tray",
+                            description: Text(model.emptyState.lead)
+                        )
+                    } else {
+                        strip
+                    }
+                }
             }
         }
         .navigationTitle(model.title)
@@ -152,6 +171,55 @@ struct StripView: View {
         Task {
             await model.load()
             withAnimation(.spring(duration: 0.35)) { refreshing = false }
+        }
+    }
+}
+
+/// The accounts Google no longer accepts, each with its 再ログイン.
+struct SignInAgainList: View {
+    let model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(model.expiredAccounts, id: \.self) { account in
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                        .accessibilityHidden(true)
+                    Text("\(account) のログインが切れています")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    SignInAgainButton(model: model, account: account)
+                }
+            }
+            if let error = model.signInAgainError {
+                Text(error)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+}
+
+/// 再ログイン for one account, and 中止 while it waits for the browser.
+struct SignInAgainButton: View {
+    let model: AppModel
+    let account: String
+
+    var body: some View {
+        if model.signingInAgain == account {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("ブラウザでログインしてください")
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                Button("中止") { model.cancelSignIn() }
+            }
+        } else {
+            Button("再ログイン") { Task { await model.signInAgain(account) } }
+                .disabled(model.changingAccounts)
+                .accessibilityLabel("\(account) に再ログイン")
         }
     }
 }
