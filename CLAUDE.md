@@ -38,7 +38,19 @@ in progress:
   projects, build output) already live in each worktree and stay between tasks.
   Regenerate the Xcode project with `xcodegen generate` after switching branches.
 
-Cloud sessions have no such folders and work in their own checkout as usual.
+Cloud sessions have no such folders and work in their own checkout as usual. The owner
+still tries the change on the Mac, so a cloud session that can reach it (through Remote
+Control, say) leaves the application's worktree ready without being asked, after opening a
+pull request for one of these applications and after each later push to it:
+
+1. Check the worktree first. If it has uncommitted changes or unpushed commits, or is in
+   use for trying another open pull request, leave it alone and ask.
+2. Fetch, switch it to the pull request's branch and bring it up to the latest push with
+   `git pull --ff-only`.
+3. Run `xcodegen generate`, and check that the application builds.
+4. Tell the owner which project to open, and what was not tried.
+
+When the Mac cannot be reached, say so and give the commands for steps 2 and 3 instead.
 
 ## Confirm the stack before starting a new application
 
