@@ -674,6 +674,10 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
         // inside the page, such as an embedded player, keeps WebKit's, which
         // moves the web view into a window of its own over the bars.
         configuration.preferences.isElementFullscreenEnabled = true
+        // As in Safari. Off, as it is by default on iPhone, a video marked
+        // `playsinline`, such as an ad that starts by itself, takes over the
+        // whole screen as it starts.
+        configuration.allowsInlineMediaPlayback = true
         let handler = PageFullScreenMessageHandler()
         configuration.userContentController.add(handler, contentWorld: .page, name: PageFullScreen.messageName)
         super.init(frame: .zero, configuration: configuration)

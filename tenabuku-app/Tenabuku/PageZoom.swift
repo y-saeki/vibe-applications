@@ -19,6 +19,10 @@ import WebKit
 /// 1. Going back to the page's own viewport puts them back. A page that rewrites its viewport
 /// later is zoomed again, and what it wrote becomes what 100% goes back to.
 ///
+/// WebKit lays the page out again for a new viewport without a `resize` event,
+/// so a page that sized something by script would keep the old width. The
+/// script sends the event itself when the zoom of the page shown changes.
+///
 /// In a content world of its own, so the page can neither see nor call it.
 enum PageZoom {
     static let world = WKContentWorld.world(name: "tenabuku-page-zoom")
@@ -36,7 +40,7 @@ enum PageZoom {
 
     /// Changes the viewport of the page shown.
     static func updateScript(viewport: Viewport?) -> String {
-        "window.__tenabukuZoom && window.__tenabukuZoom.set(\(argument(viewport)))"
+        "window.__tenabukuZoom && window.__tenabukuZoom.change(\(argument(viewport)))"
     }
 
     private static func argument(_ viewport: Viewport?) -> String {
@@ -56,6 +60,26 @@ enum PageZoom {
       let added = null;
       let written = null;
       let writing = false;
+      // The widths the page last had a `resize` for, or had to begin with.
+      let knownWidths = null;
+      let watchUntil = 0;
+      let watching = false;
+
+      const widths = () => `${document.documentElement?.clientWidth} ${window.innerWidth}`;
+      // Noted before the page's own listeners run, for WebKit's events too, so
+      // that turning the device does not send a second one.
+      window.addEventListener('resize', () => { knownWidths = widths(); }, true);
+
+      // WebKit takes the new viewport some frames after it is written, and
+      // may change the two widths in different ones.
+      function watchWidths() {
+        if (widths() !== knownWidths) window.dispatchEvent(new Event('resize'));
+        if (performance.now() < watchUntil) {
+          requestAnimationFrame(watchWidths);
+        } else {
+          watching = false;
+        }
+      }
 
       const ownTags = () => Array.from(document.querySelectorAll('meta[name="viewport" i]'))
         .filter((meta) => meta !== added);
@@ -109,6 +133,16 @@ enum PageZoom {
         set(newViewport) {
           viewport = newViewport;
           apply();
+        },
+        // As `set`, for a page already shown, which is told of its new width.
+        change(newViewport) {
+          if (!watching) knownWidths = widths();
+          this.set(newViewport);
+          watchUntil = performance.now() + 500;
+          if (!watching) {
+            watching = true;
+            requestAnimationFrame(watchWidths);
+          }
         },
       };
     })();
