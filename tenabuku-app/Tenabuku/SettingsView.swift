@@ -78,10 +78,17 @@ struct SettingsView: View {
             }
 
             Section {
-                PageZoomControls(title: "デフォルトの表示倍率", zoom: $siteDisplay.defaultZoom)
+                PageZoomControls(title: "通常", zoom: $siteDisplay.defaultZoom)
                 PageZoomSample(zoom: siteDisplay.defaultZoom)
             } header: {
-                Text("ブラウザ")
+                Text("ブラウザのデフォルトの表示倍率")
+            }
+
+            // A group of its own, so that the sample above reads as the other
+            // zoom's. It has none: how large a desktop page's text comes out
+            // depends on the screen as well.
+            Section {
+                PageZoomControls(title: "デスクトップ用サイト", zoom: $siteDisplay.defaultDesktopZoom)
             } footer: {
                 Text("ブラウザの「…」メニューで倍率を変えたサイトでは、そのサイトの倍率を優先します。")
             }

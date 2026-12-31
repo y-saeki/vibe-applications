@@ -3,7 +3,7 @@ import Observation
 import PageDisplay
 import os
 
-/// The zoom the browser starts pages at, and how it shows each site: a zoom of
+/// The zooms the browser starts pages at, and how it shows each site: a zoom of
 /// its own, and whether to ask for the pages made for desktop browsers. Kept
 /// in UserDefaults, like the shelf settings.
 ///
@@ -38,10 +38,16 @@ final class SiteDisplayStore {
         preferences.display(for: url)
     }
 
-    /// The zoom of every site without one of its own.
+    /// The zoom of mobile pages on every site without one of its own.
     var defaultZoom: Double {
         get { preferences.defaultZoom }
         set { update { $0.setDefaultZoom(newValue) } }
+    }
+
+    /// The same for desktop pages.
+    var defaultDesktopZoom: Double {
+        get { preferences.defaultDesktopZoom }
+        set { update { $0.setDefaultDesktopZoom(newValue) } }
     }
 
     func update(_ change: (inout SiteDisplayPreferences) -> Void) {

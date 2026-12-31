@@ -18,7 +18,7 @@ final class SiteDisplayPreferencesTests: XCTestCase {
 
     func testSettingsAreSharedAcrossTheSiteOnly() {
         var preferences = SiteDisplayPreferences()
-        preferences.setZoom(1.25, for: article, widensDesktopPages: false)
+        preferences.setZoom(1.25, for: article)
         XCTAssertEqual(preferences.display(for: URL(string: "http://example.com/other")!).zoom, 1.25)
         XCTAssertEqual(preferences.display(for: URL(string: "https://example.org/")!), .standard)
         XCTAssertEqual(preferences.display(for: URL(string: "https://blog.example.com/")!), .standard)
@@ -26,52 +26,54 @@ final class SiteDisplayPreferencesTests: XCTestCase {
 
     func testZoomAndDesktopAreKeptTogether() {
         var preferences = SiteDisplayPreferences()
+        preferences.setZoom(0.85, for: article)
         preferences.togglePrefersDesktop(for: article)
-        preferences.setZoom(0.85, for: article, widensDesktopPages: false)
         XCTAssertEqual(preferences.display(for: article), SiteDisplay(zoom: 0.85, prefersDesktop: true))
     }
 
     func testASiteBackToTheDefaultsIsForgotten() {
         var preferences = SiteDisplayPreferences()
-        preferences.setZoom(1.5, for: article, widensDesktopPages: false)
+        preferences.setZoom(1.5, for: article)
         preferences.togglePrefersDesktop(for: article)
-        preferences.resetZoom(for: article, widensDesktopPages: false)
+        preferences.setZoom(0.75, for: article)
+        preferences.resetZoom(for: article)
         preferences.togglePrefersDesktop(for: article)
+        preferences.resetZoom(for: article)
         XCTAssertEqual(preferences, SiteDisplayPreferences())
     }
 
     func testAURLWithoutAHostChangesNothing() {
         var preferences = SiteDisplayPreferences()
-        preferences.setZoom(2, for: URL(string: "about:blank")!, widensDesktopPages: false)
+        preferences.setZoom(2, for: URL(string: "about:blank")!)
         XCTAssertEqual(preferences, SiteDisplayPreferences())
     }
 
     func testTheDefaultZoomIsForSitesWithoutTheirOwn() {
         var preferences = SiteDisplayPreferences()
-        preferences.setZoom(1.5, for: article, widensDesktopPages: false)
+        preferences.setZoom(1.5, for: article)
         preferences.togglePrefersDesktop(for: other)
         preferences.setDefaultZoom(1.2)
         XCTAssertEqual(preferences.display(for: article).zoom, 1.5)
-        XCTAssertTrue(preferences.hasOwnZoom(for: article, widensDesktopPages: false))
+        XCTAssertTrue(preferences.hasOwnZoom(for: article))
         // A site changed in another way still follows the default zoom.
         XCTAssertEqual(preferences.display(for: other), SiteDisplay(zoom: 1.2, prefersDesktop: true))
-        XCTAssertFalse(preferences.hasOwnZoom(for: other, widensDesktopPages: false))
+        XCTAssertFalse(preferences.hasOwnZoom(for: other))
 
-        preferences.resetZoom(for: article, widensDesktopPages: false)
+        preferences.resetZoom(for: article)
         XCTAssertEqual(preferences.display(for: article).zoom, 1.2)
-        XCTAssertFalse(preferences.hasOwnZoom(for: article, widensDesktopPages: false))
+        XCTAssertFalse(preferences.hasOwnZoom(for: article))
     }
 
     func testASiteCanBeKeptAt100PercentUnderAnotherDefault() throws {
         var preferences = SiteDisplayPreferences()
         preferences.setDefaultZoom(1.2)
-        preferences.setZoom(1, for: article, widensDesktopPages: false)
+        preferences.setZoom(1, for: article)
         XCTAssertEqual(preferences.display(for: article).zoom, 1)
         // Also once saved, and once the default has passed over 100%.
         let data = try JSONEncoder().encode(preferences)
         var restored = try JSONDecoder().decode(SiteDisplayPreferences.self, from: data)
         restored.setDefaultZoom(1)
-        XCTAssertTrue(restored.hasOwnZoom(for: article, widensDesktopPages: false))
+        XCTAssertTrue(restored.hasOwnZoom(for: article))
         restored.setDefaultZoom(0.8)
         XCTAssertEqual(restored.display(for: article).zoom, 1)
     }
@@ -79,24 +81,31 @@ final class SiteDisplayPreferencesTests: XCTestCase {
     func testChoosingTheDefaultZoomFollowsItAgain() {
         var preferences = SiteDisplayPreferences()
         preferences.setDefaultZoom(1.2)
-        preferences.setZoom(1.25, for: article, widensDesktopPages: false)
-        preferences.setZoom(1.2, for: article, widensDesktopPages: false)
+        preferences.setZoom(1.25, for: article)
+        preferences.setZoom(1.2, for: article)
         preferences.setDefaultZoom(1.4)
         XCTAssertEqual(preferences.display(for: article).zoom, 1.4)
     }
 
-    func testTheDefaultZoomLeavesTheDesktopWidthAlone() {
+    func testDesktopPagesHaveADefaultZoomOfTheirOwn() {
         var preferences = SiteDisplayPreferences()
         preferences.setDefaultZoom(1.2)
         preferences.togglePrefersDesktop(for: article)
-        XCTAssertEqual(preferences.display(for: article).zoom(widensDesktopPages: true), 1)
+        XCTAssertEqual(preferences.display(for: article).currentZoom, 1)
+        preferences.setDefaultDesktopZoom(1.4)
+        XCTAssertEqual(preferences.display(for: article).currentZoom, 1.4)
+        XCTAssertEqual(preferences.display(for: other).currentZoom, 1.2)
+        XCTAssertFalse(preferences.hasOwnZoom(for: article))
 
-        preferences.setZoom(1.2, for: article, widensDesktopPages: true)
-        XCTAssertEqual(preferences.display(for: article), SiteDisplay(zoom: 1.2, desktopZoom: 1.2, prefersDesktop: true))
-        XCTAssertTrue(preferences.hasOwnZoom(for: article, widensDesktopPages: true))
-        XCTAssertFalse(preferences.hasOwnZoom(for: article, widensDesktopPages: false))
-        preferences.resetZoom(for: article, widensDesktopPages: true)
-        XCTAssertEqual(preferences.display(for: article).desktopZoom, 1)
+        // The site's own wins, and only for its desktop pages.
+        preferences.setZoom(1, for: article)
+        XCTAssertTrue(preferences.hasOwnZoom(for: article))
+        XCTAssertEqual(preferences.display(for: article), SiteDisplay(zoom: 1.2, desktopZoom: 1, prefersDesktop: true))
+        preferences.setZoom(1.4, for: article)
+        XCTAssertFalse(preferences.hasOwnZoom(for: article))
+        preferences.setZoom(1.5, for: article)
+        preferences.resetZoom(for: article)
+        XCTAssertEqual(preferences.display(for: article).currentZoom, 1.4)
     }
 
     func testZoomMovesInStepsOfFivePercent() {
@@ -117,14 +126,15 @@ final class SiteDisplayPreferencesTests: XCTestCase {
         var preferences = SiteDisplayPreferences()
         preferences.setDefaultZoom(1.234)
         XCTAssertEqual(preferences.defaultZoom, 1.25)
-        preferences.setZoom(9, for: article, widensDesktopPages: false)
+        preferences.setZoom(9, for: article)
         XCTAssertEqual(preferences.display(for: article).zoom, 2)
     }
 
     func testRoundTrip() throws {
         var preferences = SiteDisplayPreferences()
         preferences.setDefaultZoom(1.1)
-        preferences.setZoom(1.75, for: article, widensDesktopPages: false)
+        preferences.setDefaultDesktopZoom(0.9)
+        preferences.setZoom(1.75, for: article)
         preferences.togglePrefersDesktop(for: other)
         let data = try JSONEncoder().encode(preferences)
         XCTAssertEqual(try JSONDecoder().decode(SiteDisplayPreferences.self, from: data), preferences)
@@ -154,26 +164,25 @@ final class SiteDisplayPreferencesTests: XCTestCase {
     func testDesktopPagesKeepTheWebViewsWidthWhenNotWidened() {
         // A phone's screen: desktop pages change only what the site is told.
         XCTAssertNil(SiteDisplay(prefersDesktop: true).viewport(forViewWidth: 402, widensDesktopPages: false))
-        XCTAssertEqual(SiteDisplay(zoom: 0.5, prefersDesktop: true).viewport(forViewWidth: 400, widensDesktopPages: false), Viewport(width: 800, scale: 0.5))
+        XCTAssertEqual(SiteDisplay(desktopZoom: 0.5, prefersDesktop: true).viewport(forViewWidth: 400, widensDesktopPages: false), Viewport(width: 800, scale: 0.5))
     }
 
-    func testDesktopWidthKeepsItsOwnZoom() {
+    func testDesktopPagesKeepTheirOwnZoom() {
         var preferences = SiteDisplayPreferences()
-        preferences.setZoom(1.25, for: article, widensDesktopPages: true)
+        preferences.setZoom(1.25, for: article)
         preferences.togglePrefersDesktop(for: article)
-        // Laid out at the desktop width, the desktop zoom is in use.
-        XCTAssertEqual(preferences.display(for: article).zoom(widensDesktopPages: true), 1)
-        preferences.setZoom(0.75, for: article, widensDesktopPages: true)
-        XCTAssertEqual(preferences.display(for: article), SiteDisplay(zoom: 1.25, desktopZoom: 0.75, prefersDesktop: true))
-        // Not widened, desktop pages use the zoom mobile pages do.
-        XCTAssertEqual(preferences.display(for: article).zoom(widensDesktopPages: false), 1.25)
-        preferences.setZoom(1.5, for: article, widensDesktopPages: false)
-        XCTAssertEqual(preferences.display(for: article), SiteDisplay(zoom: 1.5, desktopZoom: 0.75, prefersDesktop: true))
+        XCTAssertEqual(preferences.display(for: article).currentZoom, 1)
+        preferences.setZoom(0.75, for: article)
+        let desktop = preferences.display(for: article)
+        XCTAssertEqual(desktop, SiteDisplay(zoom: 1.25, desktopZoom: 0.75, prefersDesktop: true))
+        // The same zoom on either screen, though only one widens the page.
+        XCTAssertEqual(desktop.viewport(forViewWidth: 600, widensDesktopPages: false), Viewport(width: 800, scale: 0.75))
+        XCTAssertEqual(desktop.viewport(forViewWidth: 600, widensDesktopPages: true)?.width, 1365)
         // Back to mobile pages, the desktop zoom waits for their return.
         preferences.togglePrefersDesktop(for: article)
-        let display = preferences.display(for: article)
-        XCTAssertEqual(display.zoom(widensDesktopPages: true), 1.5)
-        XCTAssertEqual(display.viewport(forViewWidth: 600, widensDesktopPages: true), Viewport(width: 400, scale: 1.5))
+        let mobile = preferences.display(for: article)
+        XCTAssertEqual(mobile.currentZoom, 1.25)
+        XCTAssertEqual(mobile.viewport(forViewWidth: 600, widensDesktopPages: true), Viewport(width: 480, scale: 1.25))
     }
 
     func testSettingsSavedBeforeTheDefaultZoomRead() throws {
@@ -191,5 +200,18 @@ final class SiteDisplayPreferencesTests: XCTestCase {
         // 1 was written for a zoom never changed, so it follows the default.
         XCTAssertEqual(preferences.display(for: other), SiteDisplay(zoom: 1.2, desktopZoom: 0.75, prefersDesktop: true))
         XCTAssertEqual(preferences.display(for: URL(string: "https://example.net/")!).zoom, 2)
+    }
+    func testSettingsSavedBeforeTheDesktopDefaultZoomRead() throws {
+        let data = Data(#"""
+        {"defaultZoom":1.2,"sites":{
+            "example.com":{"zoom":1,"desktopZoom":1,"prefersDesktop":true},
+            "example.org":{"desktopZoom":0.75,"prefersDesktop":true}
+        }}
+        """#.utf8)
+        var preferences = try JSONDecoder().decode(SiteDisplayPreferences.self, from: data)
+        preferences.setDefaultDesktopZoom(1.1)
+        // The desktop zoom's 1 was one never changed; the other's was chosen.
+        XCTAssertEqual(preferences.display(for: article), SiteDisplay(zoom: 1, desktopZoom: 1.1, prefersDesktop: true))
+        XCTAssertEqual(preferences.display(for: other), SiteDisplay(zoom: 1.2, desktopZoom: 0.75, prefersDesktop: true))
     }
 }
