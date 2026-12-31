@@ -1,7 +1,8 @@
 import Foundation
 
-/// How the browser shows one site's pages.
-public struct SiteDisplay: Codable, Equatable, Sendable {
+/// How the browser shows one site's pages, with the default zoom already
+/// filled in for a site without one of its own.
+public struct SiteDisplay: Equatable, Sendable {
     /// The page zoom, where 1 is the page as its site lays it out for the
     /// web view's width.
     public var zoom: Double
@@ -18,23 +19,34 @@ public struct SiteDisplay: Codable, Equatable, Sendable {
         self.prefersDesktop = prefersDesktop
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case zoom, desktopZoom, prefersDesktop
-    }
-
-    /// Settings saved before `desktopZoom` existed read as 100% there.
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        zoom = try container.decodeIfPresent(Double.self, forKey: .zoom) ?? 1
-        desktopZoom = try container.decodeIfPresent(Double.self, forKey: .desktopZoom) ?? 1
-        prefersDesktop = try container.decodeIfPresent(Bool.self, forKey: .prefersDesktop) ?? false
-    }
-
-    /// A site the reader has not changed.
+    /// A site the reader has not changed, while the default zoom is 100%.
     public static let standard = SiteDisplay()
 
-    /// The steps the zoom moves through, as Safari's page zoom does.
-    public static let zoomSteps: [Double] = [0.5, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    /// The zooms there are to choose from: every `zoomStep` within
+    /// `zoomRange`.
+    public static let zoomRange: ClosedRange<Double> = 0.5...2
+    public static let zoomStep = 0.05
+
+    /// The nearest zoom there is to choose. Worked out from the whole number
+    /// of steps, so that the same zoom is always the same `Double` however it
+    /// was reached, and zooms can be compared with `==`.
+    public static func nearestZoom(to zoom: Double) -> Double {
+        let stepsToOne = 20.0
+        let clamped = min(max(zoom, zoomRange.lowerBound), zoomRange.upperBound)
+        return (clamped * stepsToOne).rounded() / stepsToOne
+    }
+
+    /// The next zoom up from `zoom`, or nil at the largest.
+    public static func zoom(above zoom: Double) -> Double? {
+        let next = nearestZoom(to: nearestZoom(to: zoom) + zoomStep)
+        return next > zoom ? next : nil
+    }
+
+    /// The next zoom down from `zoom`, or nil at the smallest.
+    public static func zoom(below zoom: Double) -> Double? {
+        let next = nearestZoom(to: nearestZoom(to: zoom) - zoomStep)
+        return next < zoom ? next : nil
+    }
 
     /// Whether pages are laid out at `desktopWidth`: desktop pages, where
     /// the caller widens them (see `viewport(forViewWidth:widensDesktopPages:)`).
@@ -46,27 +58,6 @@ public struct SiteDisplay: Codable, Equatable, Sendable {
     /// `desktopWidth`, `zoom` otherwise.
     public func zoom(widensDesktopPages: Bool) -> Double {
         usesDesktopWidth(widensDesktopPages: widensDesktopPages) ? desktopZoom : zoom
-    }
-
-    /// Changes the zoom in use, leaving the other one as it is.
-    public mutating func setZoom(_ newZoom: Double, widensDesktopPages: Bool) {
-        if usesDesktopWidth(widensDesktopPages: widensDesktopPages) {
-            desktopZoom = newZoom
-        } else {
-            zoom = newZoom
-        }
-    }
-
-    /// The next step up from the zoom in use, or nil at the largest.
-    public func largerZoom(widensDesktopPages: Bool) -> Double? {
-        let current = zoom(widensDesktopPages: widensDesktopPages)
-        return Self.zoomSteps.first { $0 > current + 0.001 }
-    }
-
-    /// The next step down from the zoom in use, or nil at the smallest.
-    public func smallerZoom(widensDesktopPages: Bool) -> Double? {
-        let current = zoom(widensDesktopPages: widensDesktopPages)
-        return Self.zoomSteps.last { $0 < current - 0.001 }
     }
 
     /// The width desktop pages are laid out for: that of a small laptop's
@@ -107,16 +98,31 @@ public struct Viewport: Equatable, Sendable {
     }
 }
 
-/// How the browser shows each site the reader has changed it for. Sites left
-/// as they were are not stored, so the list only grows with the reader's own
-/// choices.
-public struct SiteDisplayPreferences: Codable, Equatable, Sendable {
-    /// Keyed by `siteKey(for:)`.
-    public private(set) var sites: [String: SiteDisplay]
+/// The zoom pages start at, and how the browser shows each site the reader
+/// has changed it for. Sites left as they were are not stored, so the list
+/// only grows with the reader's own choices.
+public struct SiteDisplayPreferences: Equatable, Sendable {
+    /// What the reader chose for one site.
+    struct Site: Codable, Equatable, Sendable {
+        /// Nil for a site that follows the default zoom. A site set to 100%
+        /// holds 1, which keeps it there when the default is something else.
+        var zoom: Double?
+        /// 1 unless the reader changed it: the default zoom is not for pages
+        /// laid out at the desktop width, where it would mean another size.
+        var desktopZoom = 1.0
+        var prefersDesktop = false
 
-    public init(sites: [String: SiteDisplay] = [:]) {
-        self.sites = sites.filter { $0.value != .standard }
+        private enum CodingKeys: String, CodingKey {
+            case zoom, desktopZoom, prefersDesktop
+        }
     }
+
+    /// The zoom of every site without one of its own.
+    public private(set) var defaultZoom = 1.0
+    /// Keyed by `siteKey(for:)`.
+    private(set) var sites: [String: Site] = [:]
+
+    public init() {}
 
     /// The site a URL belongs to: its host, without a leading `www.`, so
     /// that `example.com` and `www.example.com` share their settings. Nil
@@ -127,15 +133,100 @@ public struct SiteDisplayPreferences: Codable, Equatable, Sendable {
     }
 
     public func display(for url: URL) -> SiteDisplay {
-        Self.siteKey(for: url).flatMap { sites[$0] } ?? .standard
+        let site = site(for: url)
+        return SiteDisplay(
+            zoom: site.zoom ?? defaultZoom,
+            desktopZoom: site.desktopZoom,
+            prefersDesktop: site.prefersDesktop
+        )
     }
 
-    /// Changes the settings for the site `url` belongs to. Does nothing for a
-    /// URL without a host.
-    public mutating func update(for url: URL, _ change: (inout SiteDisplay) -> Void) {
+    /// Leaves the sites with a zoom of their own as they are, even one the
+    /// new default happens to equal.
+    public mutating func setDefaultZoom(_ zoom: Double) {
+        defaultZoom = SiteDisplay.nearestZoom(to: zoom)
+    }
+
+    /// Changes the zoom in use on the site `url` belongs to, leaving the
+    /// other one as it is. Choosing the default zoom goes back to following
+    /// it. Like the changes below, does nothing for a URL without a host.
+    public mutating func setZoom(_ zoom: Double, for url: URL, widensDesktopPages: Bool) {
+        let zoom = SiteDisplay.nearestZoom(to: zoom)
+        let defaultZoom = defaultZoom
+        update(for: url) { site in
+            if site.prefersDesktop && widensDesktopPages {
+                site.desktopZoom = zoom
+            } else {
+                site.zoom = zoom == defaultZoom ? nil : zoom
+            }
+        }
+    }
+
+    /// Whether the zoom in use is one the reader chose for the site.
+    public func hasOwnZoom(for url: URL, widensDesktopPages: Bool) -> Bool {
+        let site = site(for: url)
+        return site.prefersDesktop && widensDesktopPages ? site.desktopZoom != 1 : site.zoom != nil
+    }
+
+    /// Forgets the site's own choice for the zoom in use: back to the default
+    /// zoom, or to 100% for pages laid out at the desktop width.
+    public mutating func resetZoom(for url: URL, widensDesktopPages: Bool) {
+        update(for: url) { site in
+            if site.prefersDesktop && widensDesktopPages {
+                site.desktopZoom = 1
+            } else {
+                site.zoom = nil
+            }
+        }
+    }
+
+    public mutating func togglePrefersDesktop(for url: URL) {
+        update(for: url) { $0.prefersDesktop.toggle() }
+    }
+
+    private func site(for url: URL) -> Site {
+        Self.siteKey(for: url).flatMap { sites[$0] } ?? Site()
+    }
+
+    private mutating func update(for url: URL, _ change: (inout Site) -> Void) {
         guard let key = Self.siteKey(for: url) else { return }
-        var display = sites[key] ?? .standard
-        change(&display)
-        sites[key] = display == .standard ? nil : display
+        var site = site(for: url)
+        change(&site)
+        sites[key] = site == Site() ? nil : site
+    }
+}
+
+extension SiteDisplayPreferences: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case defaultZoom, sites
+    }
+
+    /// Settings saved before the default zoom existed wrote 1 for a site
+    /// whose zoom the reader had not changed, so there it reads as following
+    /// the default. Zooms since dropped, such as 300%, read as the nearest.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let savedDefault = try container.decodeIfPresent(Double.self, forKey: .defaultZoom)
+        defaultZoom = SiteDisplay.nearestZoom(to: savedDefault ?? 1)
+        sites = try container.decode([String: Site].self, forKey: .sites)
+            .mapValues { site in
+                var site = site
+                site.zoom = site.zoom.map(SiteDisplay.nearestZoom(to:))
+                if savedDefault == nil, site.zoom == 1 {
+                    site.zoom = nil
+                }
+                return site
+            }
+            .filter { $0.value != Site() }
+    }
+}
+
+extension SiteDisplayPreferences.Site {
+    /// Settings saved before `desktopZoom` existed read as 100% there.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        zoom = try container.decodeIfPresent(Double.self, forKey: .zoom)
+        desktopZoom = SiteDisplay.nearestZoom(to: try container.decodeIfPresent(Double.self, forKey: .desktopZoom) ?? 1)
+        prefersDesktop = try container.decodeIfPresent(Bool.self, forKey: .prefersDesktop) ?? false
     }
 }

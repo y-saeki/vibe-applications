@@ -3,9 +3,9 @@ import Observation
 import PageDisplay
 import os
 
-/// How the browser shows each site: its zoom, and whether to ask for the
-/// pages made for desktop browsers. Kept in UserDefaults, like the shelf
-/// settings.
+/// The zoom the browser starts pages at, and how it shows each site: a zoom of
+/// its own, and whether to ask for the pages made for desktop browsers. Kept
+/// in UserDefaults, like the shelf settings.
 ///
 /// Shared rather than handed down the view tree, because the page preloader
 /// and the browser's model, which are not views, read it as pages load.
@@ -38,9 +38,15 @@ final class SiteDisplayStore {
         preferences.display(for: url)
     }
 
-    func update(for url: URL, _ change: (inout SiteDisplay) -> Void) {
+    /// The zoom of every site without one of its own.
+    var defaultZoom: Double {
+        get { preferences.defaultZoom }
+        set { update { $0.setDefaultZoom(newValue) } }
+    }
+
+    func update(_ change: (inout SiteDisplayPreferences) -> Void) {
         var changed = preferences
-        changed.update(for: url, change)
+        change(&changed)
         guard changed != preferences else { return }
         preferences = changed
         do {

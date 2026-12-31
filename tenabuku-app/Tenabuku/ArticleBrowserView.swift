@@ -51,7 +51,7 @@ final class ArticleBrowserModel: NSObject {
 
     /// How the site of the page shown is set to look.
     var siteDisplay: SiteDisplay {
-        SiteDisplayStore.shared.display(for: pageURL ?? entry.link)
+        SiteDisplayStore.shared.display(for: siteURL)
     }
 
     /// Whether the web view lays desktop pages out at the desktop width, as
@@ -62,27 +62,31 @@ final class ArticleBrowserModel: NSObject {
     /// The zoom in use: the one for desktop pages laid out at the desktop
     /// width, or the other one.
     var zoom: Double { siteDisplay.zoom(widensDesktopPages: widensDesktopPages) }
-    var largerZoom: Double? { siteDisplay.largerZoom(widensDesktopPages: widensDesktopPages) }
-    var smallerZoom: Double? { siteDisplay.smallerZoom(widensDesktopPages: widensDesktopPages) }
+    /// Whether that zoom is the site's own rather than the default.
+    var hasOwnZoom: Bool {
+        SiteDisplayStore.shared.preferences.hasOwnZoom(for: siteURL, widensDesktopPages: widensDesktopPages)
+    }
 
-    func zoomIn() { setZoom(largerZoom) }
-    func zoomOut() { setZoom(smallerZoom) }
-    func resetZoom() { setZoom(1) }
+    /// The page whose site the display settings are for.
+    var siteURL: URL { pageURL ?? entry.link }
 
-    private func setZoom(_ zoom: Double?) {
-        guard let zoom else { return }
+    func setZoom(_ zoom: Double) {
         let widens = widensDesktopPages
-        SiteDisplayStore.shared.update(for: pageURL ?? entry.link) {
-            $0.setZoom(zoom, widensDesktopPages: widens)
-        }
-        (webView as? ArticleWebView)?.applySiteZoom(for: pageURL ?? entry.link)
+        SiteDisplayStore.shared.update { $0.setZoom(zoom, for: siteURL, widensDesktopPages: widens) }
+        (webView as? ArticleWebView)?.applySiteZoom(for: siteURL)
+    }
+
+    func resetZoom() {
+        let widens = widensDesktopPages
+        SiteDisplayStore.shared.update { $0.resetZoom(for: siteURL, widensDesktopPages: widens) }
+        (webView as? ArticleWebView)?.applySiteZoom(for: siteURL)
     }
 
     /// Asks the site for its desktop pages, or back for its mobile ones, and
     /// loads the page again to get them: the choice only reaches a site as
     /// a page is requested.
     func togglePrefersDesktop() {
-        SiteDisplayStore.shared.update(for: pageURL ?? entry.link) { $0.prefersDesktop.toggle() }
+        SiteDisplayStore.shared.update { $0.togglePrefersDesktop(for: siteURL) }
         reload()
     }
 
@@ -227,6 +231,7 @@ struct ArticleBrowserView: View {
     @State private var model: ArticleBrowserModel
     @State private var isShowingComments = false
     @State private var isShowingBookmarkEditor = false
+    @State private var isShowingZoom = false
     /// Whether the page is wider than it is tall, which with a vertical bar
     /// tells iPhone Duo's inner display held sideways from its outer display.
     @State private var isWide = false
@@ -422,6 +427,11 @@ struct ArticleBrowserView: View {
                     BookmarkEditorView(url: model.entry.link, title: model.entry.title)
                 }
             }
+            .sheet(isPresented: $isShowingZoom) {
+                NavigationStack {
+                    SiteZoomView(model: model)
+                }
+            }
     }
 
     @ViewBuilder
@@ -440,7 +450,12 @@ struct ArticleBrowserView: View {
         // opening them. A count of zero shows no badge.
         Button("ブコメを見る", systemImage: "text.bubble") { isShowingComments = true }
             .badge(model.entry.bookmarkCount)
+            // Off while the zoom's sheet is up: it leaves the page in reach,
+            // and on iPhone Duo's outer display the bar too, but a second
+            // sheet cannot open over it.
+            .disabled(isShowingZoom)
         Button("ブクマする", systemImage: "bookmark") { isShowingBookmarkEditor = true }
+            .disabled(isShowingZoom)
         // An iPhone's width holds no more than three buttons here: with a
         // fourth, iOS folds them all into a menu of its own. So sharing, and
         // the settings for the page, share one menu.
@@ -462,7 +477,8 @@ extension ArticleBrowserView {
     /// at the desktop width, on a screen of regular width, keep their own.
     private var moreMenu: some View {
         let display = model.siteDisplay
-        let percent = model.zoom.formatted(.percent.precision(.fractionLength(0)))
+        let smaller = SiteDisplay.zoom(below: model.zoom)
+        let larger = SiteDisplay.zoom(above: model.zoom)
         return Menu {
             Section {
                 ShareLink(item: model.pageURL ?? model.entry.link) {
@@ -473,18 +489,21 @@ extension ArticleBrowserView {
                 ControlGroup {
                     // The menu stays open while the reader steps the zoom and
                     // watches the page behind it change.
-                    Button("縮小", systemImage: "textformat.size.smaller") { model.zoomOut() }
-                        .disabled(model.smallerZoom == nil)
+                    Button("縮小", systemImage: "textformat.size.smaller") { if let smaller { model.setZoom(smaller) } }
+                        .disabled(smaller == nil)
                         .menuActionDismissBehavior(.disabled)
-                    Button(percent) { model.resetZoom() }
-                        .accessibilityLabel("等倍に戻す")
-                        .accessibilityValue(percent)
-                        .disabled(model.zoom == 1)
+                    Button(model.zoom.zoomPercent) { model.resetZoom() }
+                        .accessibilityLabel("デフォルトの倍率に戻す")
+                        .accessibilityValue(model.zoom.zoomPercent)
+                        .disabled(!model.hasOwnZoom)
                         .menuActionDismissBehavior(.disabled)
-                    Button("拡大", systemImage: "textformat.size.larger") { model.zoomIn() }
-                        .disabled(model.largerZoom == nil)
+                    Button("拡大", systemImage: "textformat.size.larger") { if let larger { model.setZoom(larger) } }
+                        .disabled(larger == nil)
                         .menuActionDismissBehavior(.disabled)
                 }
+                // The steps are small, so a zoom far from this one is quicker
+                // to reach with a slider.
+                Button("表示倍率を調整", systemImage: "slider.horizontal.3") { isShowingZoom = true }
                 if display.prefersDesktop {
                     Button("モバイル用 Web サイトを表示", systemImage: "iphone") { model.togglePrefersDesktop() }
                 } else {
@@ -494,6 +513,7 @@ extension ArticleBrowserView {
         } label: {
             Label("その他", systemImage: "ellipsis")
         }
+        .disabled(isShowingZoom)
     }
 }
 
