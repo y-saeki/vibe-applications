@@ -6,14 +6,19 @@ import SwiftUI
 struct PageZoomControls: View {
     let title: String
     @Binding var zoom: Double
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Stepper {
-            LabeledContent(title) {
-                Text(zoom.zoomPercent)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize()
+            // Side by side, the largest text sizes leave the title a column
+            // one character wide.
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading) {
+                    Text(title)
+                    percentage.foregroundStyle(.secondary)
+                }
+            } else {
+                LabeledContent(title) { percentage }
             }
         } onIncrement: {
             if let larger = SiteDisplay.zoom(above: zoom) { zoom = larger }
@@ -40,6 +45,13 @@ struct PageZoomControls: View {
         .sensoryFeedback(.selection, trigger: zoom)
         // VoiceOver has the stepper, which sets the same value step by step.
         .accessibilityHidden(true)
+    }
+
+    private var percentage: some View {
+        Text(zoom.zoomPercent)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private func rangeLabel(_ zoom: Double) -> some View {
