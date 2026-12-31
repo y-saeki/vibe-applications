@@ -1,4 +1,6 @@
 import HatenaFeed
+import HatenaShared
+import HatenaUnofficial
 import PageDisplay
 import SwiftUI
 import UIKit
@@ -11,6 +13,10 @@ import WebKit
 final class ArticleBrowserModel: NSObject {
     let entry: FeedItem
     private(set) var pageURL: URL?
+    private(set) var pageTitle: String?
+    /// The counts of the pages shown so far, by the URL they are bookmarked
+    /// under, so that going back does not ask Hatena again.
+    private(set) var counts: [URL: EntryCounts] = [:]
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     private(set) var isLoading = false
@@ -47,6 +53,36 @@ final class ArticleBrowserModel: NSObject {
         } else {
             webView.reload()
         }
+    }
+
+    /// The page shown, which following a link inside the article makes another
+    /// than `entry`, as something to read the comments of or to bookmark. Nil
+    /// when it is not a web page.
+    var pageItem: FeedItem? {
+        guard let url = EntryAddress.bookmarkable(pageURL ?? entry.link) else { return nil }
+        let title = pageTitle.flatMap { $0.isEmpty ? nil : $0 }
+        return FeedItem(title: title ?? url.host() ?? url.absoluteString, link: url)
+    }
+
+    /// Reads the counts of `url` once the page has stayed for a moment, so that
+    /// redirects and pages passed through are not asked about. A failure only
+    /// leaves the counts out.
+    func loadCounts(of url: URL?) async {
+        guard let url, counts[url] == nil else { return }
+        do {
+            try await Task.sleep(for: .seconds(1))
+            counts[url] = try await AppServices.entryCounts.counts(for: url)
+        } catch is CancellationError {
+            // Moved on to another page, or left the browser.
+        } catch {
+            FailureLog.record(error)
+        }
+    }
+
+    /// Shows the page in Safari's Reader, over the browser.
+    func showReader() {
+        guard let url = pageURL, EntryAddress.bookmarkable(url) != nil else { return }
+        ReaderPresenter.present(url, over: webView)
     }
 
     /// How the site of the page shown is set to look.
@@ -106,6 +142,7 @@ final class ArticleBrowserModel: NSObject {
                 // another site changes it.
                 (webView as? ArticleWebView)?.applySiteZoom(for: webView.url)
             },
+            observe(webView, \.title) { model, webView in model.pageTitle = webView.title },
             observe(webView, \.canGoBack) { model, webView in model.canGoBack = webView.canGoBack },
             observe(webView, \.canGoForward) { model, webView in model.canGoForward = webView.canGoForward },
             observe(webView, \.isLoading) { model, webView in model.isLoading = webView.isLoading },
@@ -218,8 +255,10 @@ extension ArticleBrowserModel: WKUIDelegate {
 
 struct ArticleBrowserView: View {
     @State private var model: ArticleBrowserModel
-    @State private var isShowingComments = false
-    @State private var isShowingBookmarkEditor = false
+    /// What the comments or the bookmark editor is open for: the entry, from
+    /// the bar's buttons, or the page shown, from the menu.
+    @State private var commentsItem: FeedItem?
+    @State private var bookmarkItem: FeedItem?
     @State private var isShowingZoom = false
     /// Whether the page is wider than it is tall, which with a vertical bar
     /// tells iPhone Duo's inner display held sideways from its outer display.
@@ -243,6 +282,7 @@ struct ArticleBrowserView: View {
     /// turns or folds: a swipe down ends it anywhere.
     private var barsAway: Bool { hidesBars || model.isPageFullScreen }
     @Environment(ReadHistoryStore.self) private var readHistory
+    @Environment(\.openURL) private var openURL
 
     init(entry: FeedItem) {
         _model = State(initialValue: ArticleBrowserModel(entry: entry))
@@ -332,6 +372,7 @@ struct ArticleBrowserView: View {
             // The entry, not the page shown, so that following links inside the
             // article still marks the row it was opened from.
             .onAppear { readHistory.markRead(model.entry.link) }
+            .task(id: model.pageItem?.link) { await model.loadCounts(of: model.pageItem?.link) }
             .background(ScreenReader { state in
                 // Turning the screen or folding it brings the bars back, the way
                 // the bars come and go with the screen's layout anyway.
@@ -393,10 +434,15 @@ struct ArticleBrowserView: View {
                     }
                 }
             }
-            .sheet(isPresented: $isShowingComments) {
+            .sheet(item: $commentsItem) { item in
                 NavigationStack {
                     // Closes itself, with a button among its own at the bottom.
-                    EntryDetailView(entry: model.entry)
+                    // The list already told the entry's count; the page's
+                    // may still be on its way.
+                    EntryDetailView(
+                        entry: item,
+                        bookmarkCount: item == model.entry ? item.bookmarkCount : model.counts[item.link]?.bookmarks
+                    )
                 }
                 // Just short of full height, where iOS 26 still draws the
                 // sheet in Liquid Glass with its grabber; at full height it
@@ -409,11 +455,9 @@ struct ArticleBrowserView: View {
                 // outer display keeps its vertical bar either way.
                 .centeredPresentation()
             }
-            .sheet(isPresented: $isShowingBookmarkEditor) {
+            .sheet(item: $bookmarkItem) { item in
                 NavigationStack {
-                    // The entry, like the read mark: a link followed inside the
-                    // article is not what the user is bookmarking from the list.
-                    BookmarkEditorView(url: model.entry.link, title: model.entry.title)
+                    BookmarkEditorView(url: item.link, title: item.title)
                 }
             }
             .sheet(isPresented: $isShowingZoom) {
@@ -437,13 +481,16 @@ struct ArticleBrowserView: View {
         // The entry's bookmark count on the button, as Hatena's own app shows
         // it, so that the reader can tell how lively the comments are before
         // opening them. A count of zero shows no badge.
-        Button("ブコメを見る", systemImage: "text.bubble") { isShowingComments = true }
+        Button("ブコメを見る", systemImage: "text.bubble") { commentsItem = model.entry }
             .badge(model.entry.bookmarkCount)
             // Off while the zoom's sheet is up: it leaves the page in reach,
             // and on iPhone Duo's outer display the bar too, but a second
             // sheet cannot open over it.
             .disabled(isShowingZoom)
-        Button("ブクマする", systemImage: "bookmark") { isShowingBookmarkEditor = true }
+        // The entry, like the read mark: a link followed inside the article is
+        // not what the user is bookmarking from the list. The menu has the
+        // page shown.
+        Button("ブクマする", systemImage: "bookmark") { bookmarkItem = model.entry }
             .disabled(isShowingZoom)
         // An iPhone's width holds no more than three buttons here: with a
         // fourth, iOS folds them all into a menu of its own. So sharing, and
@@ -458,14 +505,20 @@ struct ArticleBrowserView: View {
 }
 
 extension ArticleBrowserView {
-    /// Sharing, then how the page is shown: its zoom and whether the site
-    /// sends its desktop pages, both kept for the site, like Safari's page
-    /// menu. Sharing comes first, nearest the button, as the one used most.
+    /// Taking the page elsewhere, then Hatena Bookmark for the page shown, then
+    /// how it is shown: Reader, its zoom and whether the site sends its desktop
+    /// pages, the last two kept for the site, like Safari's page menu. Sharing
+    /// comes first, nearest the button, as the one used most.
+    ///
+    /// Everything here is about the page shown, where the bar's buttons are
+    /// about the entry opened from the list. The titles of the two that the
+    /// bar has as well say so.
     ///
     /// The zoom shown and stepped is the one in use: desktop pages keep
     /// their own.
     private var moreMenu: some View {
         let display = model.siteDisplay
+        let page = model.pageItem
         let smaller = SiteDisplay.zoom(below: model.zoom)
         let larger = SiteDisplay.zoom(above: model.zoom)
         return Menu {
@@ -473,8 +526,30 @@ extension ArticleBrowserView {
                 ShareLink(item: model.pageURL ?? model.entry.link) {
                     Label("共有", systemImage: "square.and.arrow.up")
                 }
+                Button("ブラウザで開く", systemImage: "safari") { openURL(model.pageURL ?? model.entry.link) }
+                // A universal link, the only way left into Hatena's app since
+                // it dropped its URL scheme. Without the app, the same page
+                // opens in the browser.
+                Button("はてなブックマークで開く", systemImage: "b.square") {
+                    if let url = page.flatMap({ EntryAddress.entryPage(for: $0.link) }) { openURL(url) }
+                }
+                .disabled(page == nil)
             }
             Section {
+                Button { commentsItem = page } label: {
+                    // A second text is the menu item's subtitle.
+                    Text("このページのブコメを見る")
+                    if let counts = page.flatMap({ model.counts[$0.link] }) {
+                        Text("コメント \(counts.comments) 件・\(counts.bookmarks) users")
+                    }
+                    Image(systemName: "text.bubble")
+                }
+                Button("このページをブクマする", systemImage: "bookmark") { bookmarkItem = page }
+            }
+            .disabled(page == nil)
+            Section {
+                Button("リーダーで表示", systemImage: "doc.plaintext") { model.showReader() }
+                    .disabled(page == nil)
                 ControlGroup {
                     // The menu stays open while the reader steps the zoom and
                     // watches the page behind it change.
