@@ -10,7 +10,10 @@ struct PageZoomControls: View {
     var body: some View {
         Stepper {
             LabeledContent(title) {
-                Text(zoom.zoomPercent).monospacedDigit()
+                Text(zoom.zoomPercent)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
             }
         } onIncrement: {
             if let larger = SiteDisplay.zoom(above: zoom) { zoom = larger }
@@ -43,6 +46,11 @@ struct PageZoomControls: View {
         Text(zoom.zoomPercent)
             .font(.footnote)
             .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
+            // Larger still, the two would leave the slider no room between
+            // them. The zoom itself, in the row above, keeps growing.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 
@@ -52,6 +60,9 @@ struct SiteZoomView: View {
     let model: ArticleBrowserModel
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric private var height = 240.0
+    /// Where the sheet stops growing with the text, and its rows scroll: any
+    /// higher, it would cover the page on iPhone Duo's low, wide screens.
+    private static let maxHeight = 320.0
 
     var body: some View {
         Form {
@@ -73,7 +84,7 @@ struct SiteZoomView: View {
                 Button("完了") { dismiss() }
             }
         }
-        .presentationDetents([.height(height)])
+        .presentationDetents([.height(min(height, Self.maxHeight))])
         // The page scrolls and stays undimmed, to judge the zoom by.
         .presentationBackgroundInteraction(.enabled)
         .centeredPresentation()
