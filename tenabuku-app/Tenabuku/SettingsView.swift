@@ -1,5 +1,6 @@
 import HatenaUnofficial
 import HomeShelves
+import PageDisplay
 import SwiftUI
 
 struct SettingsView: View {
@@ -11,6 +12,8 @@ struct SettingsView: View {
     @Environment(ShelfSettingsStore.self) private var shelves
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AccountIconSetting.key) private var showsAccountIcon = AccountIconSetting.defaultValue
+    /// The browser's settings, which it reads from the same store.
+    @Bindable private var siteDisplay = SiteDisplayStore.shared
     @State private var isConfirmingClear = false
     @State private var isConfirmingSignOut = false
     @State private var isConfirmingWebSignOut = false
@@ -72,6 +75,22 @@ struct SettingsView: View {
                 Text("ホーム")
             } footer: {
                 Text("ホームに出す棚と、その順番を選びます。")
+            }
+
+            Section {
+                PageZoomControls(title: "通常", zoom: $siteDisplay.defaultZoom)
+                PageZoomSample(zoom: siteDisplay.defaultZoom)
+            } header: {
+                Text("ブラウザのデフォルトの表示倍率")
+            }
+
+            // A group of its own, so that the sample above reads as the other
+            // zoom's. It has none: how large a desktop page's text comes out
+            // depends on the screen as well.
+            Section {
+                PageZoomControls(title: "デスクトップ用サイト", zoom: $siteDisplay.defaultDesktopZoom)
+            } footer: {
+                Text("ブラウザの「…」メニューで倍率を変えたサイトでは、そのサイトの倍率を優先します。")
             }
 
             Section {
