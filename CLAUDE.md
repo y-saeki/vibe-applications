@@ -252,6 +252,33 @@ formatting-only commit usually changes nothing worth writing down.
 This holds however the pull request was created, including ones opened from the Claude Code
 UI rather than by you.
 
+## Show UI changes in the pull request
+
+A pull request that changes what an application looks like or how it behaves on screen
+carries screenshots of the result in its body, without being asked. They go in a section of
+their own, `## スクリーンショット`, before the one on what was checked:
+
+- Lay them out in tables with a heading per screen or state, one for each layout the change
+  touches (an iPhone and each iPhone Duo layout, light and dark, each platform), so that the
+  reader can tell what they are looking at without opening the files.
+- Where the change is in what an action does, put the screens before and after it side by
+  side. Give every image alt text.
+- This repository is public, and so is every image attached to it. Look at each one first,
+  and leave out any that shows an account name, mail, a notification or anything else personal.
+- When a later push changes what the screenshots show, replace them.
+
+Attach the images with the GitHub CLI rather than committing them. Refer to each file by its
+relative path in the body, and `--attach` (`gh` 2.99.0 or later) uploads it and puts its URL in
+place of the path:
+
+```
+gh pr edit <number> --body-file body.md --attach ./iphone.png --attach ./duo-outer.png
+```
+
+Cloud sessions cannot do this themselves: `gh pr` is refused there. One that can reach the
+owner's Mac (through Remote Control, say) takes and attaches the screenshots from there.
+Otherwise, say in the pull request that the screenshots are missing and why.
+
 ## Do not commit secrets
 
 API keys, tokens and credentials never enter the repository. Read them from environment
