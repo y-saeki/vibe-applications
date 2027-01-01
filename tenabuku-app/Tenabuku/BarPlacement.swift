@@ -49,6 +49,29 @@ extension View {
         }
     }
 
+    /// Shows a search field at the top while `isPresented`, for a screen with
+    /// a search button of its own. The field sits behind the content rather
+    /// than on it, so that the content keeps its scroll position as the field
+    /// comes and goes. It is there only while searching: one that stays would
+    /// show under the title, or break when iPhone Duo folds.
+    func searchField(
+        text: Binding<String>, isPresented: Binding<Bool>, prompt: LocalizedStringKey
+    ) -> some View {
+        background {
+            if isPresented.wrappedValue {
+                Color.clear.searchable(
+                    text: text,
+                    isPresented: isPresented,
+                    placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: prompt
+                )
+            }
+        }
+        .onChange(of: isPresented.wrappedValue) { _, isPresented in
+            if !isPresented { text.wrappedValue = "" }
+        }
+    }
+
     /// Hides the system's back button, for a screen that puts its own
     /// `BackButton` in the bottom bar, and keeps the swipe from the screen's
     /// leading edge going back, which hiding the button turns off.
@@ -58,42 +81,12 @@ extension View {
     }
 }
 
-/// The system's back button, for a bar of the screen's own choosing, with
-/// the screen's own symbol where it names the screen going back to.
+/// The system's back button, for a bar of the screen's own choosing.
 struct BackButton: View {
-    /// How the hot entry list draws its My bookmarks button, for the back
-    /// button that stands opposite it and has to look its size.
-    enum AccountButtonLook {
-        /// A figure of a person, drawn as a bare image.
-        case symbol
-        /// The user's picture, drawn as a circle of its own size.
-        case picture
-    }
-
-    var systemImage = "chevron.backward"
-    var matching: AccountButtonLook?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        switch matching {
-        case nil:
-            Button("戻る", systemImage: systemImage) { dismiss() }
-        case .symbol:
-            // A bare image, as the My bookmarks button's figure is: the bar
-            // draws a label's icon smaller than an image of its own.
-            Button { dismiss() } label: {
-                Image(systemName: systemImage)
-                    .accessibilityLabel("戻る")
-            }
-        case .picture:
-            Button { dismiss() } label: {
-                Image(systemName: systemImage)
-                    .resizable()
-                    .scaledToFit()
-                    .accountPictureSized()
-                    .accessibilityLabel("戻る")
-            }
-        }
+        Button("戻る", systemImage: "chevron.backward") { dismiss() }
     }
 }
 

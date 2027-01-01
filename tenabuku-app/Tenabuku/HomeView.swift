@@ -2,204 +2,77 @@ import HatenaFeed
 import HomeShelves
 import SwiftUI
 
-/// The home screen: one shelf per category, stacked, each paging sideways
+/// The hot entries: one shelf per category, stacked, each paging sideways
 /// through its entries a few at a time, the way App Store shows its lists.
 struct HomeView: View {
+    @Binding var isShowingSettings: Bool
+    /// Changes when the tab is tapped again while on show.
+    let reselections: Int
     @State private var feeds = ShelfFeedStore()
-    @State private var isShowingSettings = false
     @State private var bookmarking: FeedItem?
     @State private var muting: MuteSource?
-    @State private var path = NavigationPath()
     @Environment(ShelfSettingsStore.self) private var shelfSettings
     @Environment(WebSessionStore.self) private var webSession
-    @Environment(AccountStore.self) private var accounts
-    @AppStorage(AccountIconSetting.key) private var showsAccountIcon = AccountIconSetting.defaultValue
+
+    private static let topID = "top"
 
     var body: some View {
-        VerticalBarReader { barsMayBeVertical in
-            home(barsMayBeVertical: barsMayBeVertical)
+        ScrollViewReader { proxy in
+            shelves
+                .onChange(of: reselections) {
+                    withAnimation { proxy.scrollTo(Self.topID, anchor: .top) }
+                }
         }
-    }
-
-    private func home(barsMayBeVertical: Bool) -> some View {
-        NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 28) {
-                    ForEach(shelfSettings.shownShelves, id: \.self) { shelf in
-                        EntryShelf(
-                            shelf: shelf,
-                            feed: feeds[shelf],
-                            retry: { Task { await feeds.load(shelf, webSession: webSession) } },
-                            bookmark: { bookmarking = $0 },
-                            mute: { muting = MuteSource(title: $0.title, url: $0.link) },
-                            openFromPreview: openFromPreview
-                        )
-                        .task { await feeds.loadIfNeeded(shelf, webSession: webSession) }
-                    }
-                }
-                .padding(.vertical, 12)
-            }
-            .overlay {
-                if shelfSettings.shownShelves.isEmpty {
-                    ContentUnavailableView {
-                        Label("表示する棚がありません", systemImage: "square.stack")
-                    } actions: {
-                        Button("設定を開く") { isShowingSettings = true }
-                    }
-                }
-            }
-            .navigationTitle("ホットエントリー")
-            // In the bar's own row, so that no empty row sits above the title
-            // and the settings stand level with it.
-            .toolbarTitleDisplayMode(.inlineLarge)
-            .navigationDestination(for: FeedItem.self) { item in
-                ArticleBrowserView(entry: item)
-            }
-            .navigationDestination(for: MyBookmarkListRoute.self) { _ in
-                MyBookmarkListView()
-            }
-            .toolbar {
-                // The settings stay at the top on the right, even where the
-                // other buttons move to a vertical bar at the side.
-                ToolbarItem(placement: .topBarTrailing) {
-                    settingsButton
-                }
-                .horizontalBarOnly()
-                myBookmarksItem(barsMayBeVertical: barsMayBeVertical)
-            }
-            .sheet(item: $bookmarking) { item in
-                NavigationStack {
-                    BookmarkEditorView(url: item.link, title: item.title)
-                }
-            }
-            .sheet(item: $muting) { source in
-                NavigationStack {
-                    MuteRuleEditorView(source: source)
-                }
-            }
-            .sheet(isPresented: $isShowingSettings) {
-                NavigationStack {
-                    SettingsView()
-                }
-            }
-            .refreshable { await feeds.reloadLoaded(webSession: webSession) }
-            // Signing in from the prompt, or from Settings, brings My hot entries in.
-            .onChange(of: webSession.isSignedIn) { _, isSignedIn in
-                if isSignedIn, feeds[.myHotEntry].needsWebSignIn {
-                    Task { await feeds.load(.myHotEntry, webSession: webSession) }
+        .overlay {
+            if shelfSettings.shownShelves.isEmpty {
+                ContentUnavailableView {
+                    Label("表示する棚がありません", systemImage: "square.stack")
+                } actions: {
+                    Button("設定を開く") { isShowingSettings = true }
                 }
             }
         }
-        // On the stack, so that the screens it pushes, such as My bookmarks, have it too.
-        .environment(\.openEntryFromPreview, OpenEntryFromPreviewAction(openFromPreview))
-    }
-
-    /// Opens the article beneath a preview that is already filling the screen.
-    private func openFromPreview(_ item: FeedItem) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { path.append(item) }
-    }
-
-    /// At the bottom right, where a thumb reaches it: the foot of a vertical
-    /// bar, or the trailing end of the bottom bar. My bookmarks puts its
-    /// button back to this screen in the same place, so going back and forth
-    /// is one spot under the thumb.
-    @ToolbarContentBuilder
-    private func myBookmarksItem(barsMayBeVertical: Bool) -> some ToolbarContent {
-        if barsMayBeVertical {
-            ToolbarItem(placement: .bottomBar) {
-                myBookmarksLink
+        .navigationTitle("ホットエントリー")
+        // In the bar's own row, so that no empty row sits above the title
+        // and the settings stand level with it.
+        .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbar { SettingsToolbarItem(isShowingSettings: $isShowingSettings) }
+        .sheet(item: $bookmarking) { item in
+            NavigationStack {
+                BookmarkEditorView(url: item.link, title: item.title)
             }
-        } else if #available(iOS 26.0, *) {
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) {
-                myBookmarksLink
+        }
+        .sheet(item: $muting) { source in
+            NavigationStack {
+                MuteRuleEditorView(source: source)
             }
-        } else {
-            ToolbarItemGroup(placement: .bottomBar) {
-                Spacer()
-                myBookmarksLink
+        }
+        .refreshable { await feeds.reloadLoaded(webSession: webSession) }
+        // Signing in from the prompt, or from Settings, brings My hot entries in.
+        .onChange(of: webSession.isSignedIn) { _, isSignedIn in
+            if isSignedIn, feeds[.myHotEntry].needsWebSignIn {
+                Task { await feeds.load(.myHotEntry, webSession: webSession) }
             }
         }
     }
 
-    private var myBookmarksLink: some View {
-        // A value, like the rows, so that the stack resolves every push the same way.
-        NavigationLink(value: MyBookmarkListRoute()) {
-            // Not a Label: the toolbar takes a label's icon out
-            // as a bare image, dropping the circle it is cut to.
-            AccountIcon(url: showsAccountIcon ? accounts.account?.iconURL : nil)
-                .accessibilityLabel("マイブックマーク")
-        }
-    }
-
-    private var settingsButton: some View {
-        Button("設定", systemImage: "gearshape") { isShowingSettings = true }
-    }
-}
-
-/// Whether the My bookmarks button, and the user's own comments in My
-/// bookmarks, show the signed-in user's own picture, set in Settings for
-/// those who would rather not see it on every screen.
-enum AccountIconSetting {
-    static let key = "showsAccountIconOnMyBookmarks"
-    static let defaultValue = true
-}
-
-/// The signed-in user's profile image, or a figure of a person when nobody
-/// is signed in, the image cannot be read or Settings hides it.
-private struct AccountIcon: View {
-    let url: URL?
-
-    var body: some View {
-        if let url {
-            AsyncImage(url: url) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    placeholder
+    private var shelves: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 28) {
+                ForEach(shelfSettings.shownShelves, id: \.self) { shelf in
+                    EntryShelf(
+                        shelf: shelf,
+                        feed: feeds[shelf],
+                        retry: { Task { await feeds.load(shelf, webSession: webSession) } },
+                        bookmark: { bookmarking = $0 },
+                        mute: { muting = MuteSource(title: $0.title, url: $0.link) }
+                    )
+                    .task { await feeds.loadIfNeeded(shelf, webSession: webSession) }
                 }
             }
-            .accountPictureSized()
-            // A new account loads its own image rather than showing the last one's.
-            .id(url)
-        } else {
-            placeholder
+            .padding(.vertical, 12)
+            .id(Self.topID)
         }
-    }
-
-    private var placeholder: some View {
-        Image(systemName: "person.crop.circle")
-    }
-}
-
-extension View {
-    /// Draws the content as a circle of the size the My bookmarks button
-    /// gives the user's picture, for a button that stands in its place.
-    func accountPictureSized() -> some View {
-        modifier(AccountPictureSize())
-    }
-}
-
-private struct AccountPictureSize: ViewModifier {
-    /// The picture sits inside the bar's glass with a rim of it showing, as
-    /// the App Store's account button does.
-    private static let diameter: CGFloat = 36
-    /// The bar pads a custom view more at the sides than above and below,
-    /// which stretches its glass into a capsule around a picture this size.
-    /// Taking that much back off the sides keeps the glass round.
-    private static let sideInset: CGFloat = 6
-
-    func body(content: Content) -> some View {
-        // Drawn over a sized shape rather than sized itself, so that the bar
-        // cannot treat it as a symbol and lay it out at the image's own size.
-        Circle()
-            .fill(.clear)
-            .overlay { content }
-            .clipShape(Circle())
-            .frame(width: Self.diameter, height: Self.diameter)
-            .padding(.horizontal, -Self.sideInset)
     }
 }
 
@@ -213,8 +86,8 @@ private struct EntryShelf: View {
     let retry: () -> Void
     let bookmark: (FeedItem) -> Void
     let mute: (FeedItem) -> Void
-    let openFromPreview: (FeedItem) -> Void
 
+    @Environment(\.openEntryFromPreview) private var openFromPreview
     @Environment(ReadHistoryStore.self) private var readHistory
     @Environment(MuteStore.self) private var mutes
     @Environment(FaviconSettingsStore.self) private var faviconSettings

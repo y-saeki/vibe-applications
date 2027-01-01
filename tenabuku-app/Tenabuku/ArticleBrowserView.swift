@@ -388,6 +388,9 @@ struct ArticleBrowserView: View {
             // button is in the bottom bar, and an empty bar at the top would
             // only push the page down, or on iPhone Duo leave a slot of its own.
             .toolbar(layout != .side || barsAway ? .hidden : .automatic, for: .navigationBar)
+            // The tabs are for the lists; the browser's own buttons take
+            // their place.
+            .toolbar(.hidden, for: .tabBar)
             // A bar along the bottom gets out of the way while the reader
             // scrolls down, uncovering the foot of the page and anything the
             // page keeps there. The vertical bar takes no height from the page.

@@ -200,16 +200,16 @@ final class MyBookmarkListModel {
     }
 }
 
-/// Opens `MyBookmarkListView` from the hot entry list's navigation stack.
-struct MyBookmarkListRoute: Hashable {}
-
 /// The signed-in user's bookmarks, private ones included, and a search over
 /// their titles, bodies, URLs and comments.
 struct MyBookmarkListView: View {
+    @Binding var isShowingSettings: Bool
+    /// Changes when the tab is tapped again while on show.
+    let reselections: Int
     /// The bookmark open in the editor, which the list presents.
     @State private var editing: MyBookmarkSearchHit?
+    @State private var isSearching = false
     @Environment(AccountStore.self) private var accounts
-    @AppStorage(AccountIconSetting.key) private var showsAccountIcon = AccountIconSetting.defaultValue
 
     /// Hatena can refuse the token while the editor is open. Replacing the
     /// list with the prompt would then close the editor and lose what was
@@ -221,57 +221,46 @@ struct MyBookmarkListView: View {
     var body: some View {
         Group {
             if let api {
-                MyBookmarkList(api: api, editing: $editing)
+                MyBookmarkList(api: api, editing: $editing, isSearching: $isSearching, reselections: reselections)
             } else {
                 SignInPrompt()
             }
         }
         .navigationTitle("マイブックマーク")
-        // In the bar's own row: with going back at the bottom, the row
-        // above the title would otherwise stand empty.
         .toolbarTitleDisplayMode(.inlineLarge)
-        .backButtonMoved(Self.movesBackDown)
         .toolbar {
-            if #available(iOS 26.0, *) {
-                // The search first and going back after it, at the end of
-                // the bar: on the right of the bottom bar, or at the foot of
-                // a vertical bar. Going back then sits where the hot entry
-                // list keeps its button to this screen.
-                DefaultToolbarItem(kind: .search, placement: .bottomBar)
-                // Apart, so that going back is a glass of its own beside
-                // the field rather than part of it.
-                ToolbarSpacer(.fixed, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) {
-                    // A flame for the hot entry list, to pair with the
-                    // figure of a person on its button to this screen, and
-                    // drawn the way that button is, so that the two look
-                    // the same size.
-                    BackButton(
-                        systemImage: "flame.circle",
-                        matching: showsAccountIcon && accounts.account?.iconURL != nil ? .picture : .symbol
-                    )
+            if api != nil {
+                // Over the list it searches, even where the other buttons
+                // move to a vertical bar at the side. A button of our own:
+                // the system's search item goes into that bar whatever its
+                // axis behavior, and its field does not fit there.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("検索", systemImage: "magnifyingglass") { isSearching = true }
+                }
+                .horizontalBarOnly()
+                if #available(iOS 26.0, *) {
+                    // Apart from the settings, which are for the whole app.
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
             }
+            SettingsToolbarItem(isShowingSettings: $isShowingSettings)
         }
-    }
-
-    /// Going back sits at the bottom next to the search, whichever way the
-    /// bars stand. The search only goes to the bottom from iOS 26, so before
-    /// that the back button stays at the top too.
-    private static var movesBackDown: Bool {
-        if #available(iOS 26.0, *) { true } else { false }
     }
 }
 
 private struct MyBookmarkList: View {
     let api: BookmarkAPI
     @Binding var editing: MyBookmarkSearchHit?
+    @Binding var isSearching: Bool
+    let reselections: Int
     @State private var model = MyBookmarkListModel()
     @State private var searchText = ""
     /// What was last submitted, as opposed to what is being typed: every
     /// search is a request, so it waits for the return key. Empty lists
     /// every bookmark.
     @State private var query = ""
+    /// What `model` was last asked to show.
+    @State private var shown: LoadKey?
     @Environment(AccountStore.self) private var accounts
     @Environment(FaviconSettingsStore.self) private var faviconSettings
     @Environment(\.openEntryFromPreview) private var openFromPreview
@@ -283,19 +272,46 @@ private struct MyBookmarkList: View {
         let account: AccountStore.Account?
     }
 
+    private enum RowID {
+        case error
+        case readAt
+    }
+
     var body: some View {
+        ScrollViewReader { proxy in
+            list
+                .onChange(of: reselections) { scrollToTop(proxy) }
+        }
+    }
+
+    /// Scrolls to whichever row comes first.
+    private func scrollToTop(_ proxy: ScrollViewProxy) {
+        withAnimation {
+            if model.error != nil {
+                proxy.scrollTo(RowID.error, anchor: .top)
+            } else if model.query.isEmpty, model.readAt != nil {
+                proxy.scrollTo(RowID.readAt, anchor: .top)
+            } else if let first = model.listing.hits.first {
+                proxy.scrollTo(first.id, anchor: .top)
+            }
+        }
+    }
+
+    private var list: some View {
         List {
             if let error = model.error {
                 ErrorBanner(error: error)
+                    .id(RowID.error)
             }
             if model.query.isEmpty, let readAt = model.readAt {
                 Text("\(Text(readAt, style: .relative))前に読み込みました。引っ張ると更新します")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
+                    .id(RowID.readAt)
             }
             ForEach(model.listing.hits) { hit in
-                // A value the hot entry list's stack already knows how to open.
+                // A value the tab's stack knows how to open.
                 let entry = FeedItem(title: hit.title, link: hit.url, bookmarkCount: hit.bookmarkCount)
                 let account = accounts.account
                 NavigationLink(value: entry) {
@@ -340,7 +356,7 @@ private struct MyBookmarkList: View {
             }
         }
         .listStyle(.plain)
-        .searchable(text: $searchText, prompt: "タイトル、本文、URL、コメント")
+        .searchField(text: $searchText, isPresented: $isSearching, prompt: "タイトル、本文、URL、コメント")
         .onSubmit(of: .search) {
             query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -362,6 +378,11 @@ private struct MyBookmarkList: View {
         }
         .refreshable { await model.refresh(api: api, accounts: accounts) }
         .task(id: LoadKey(query: query, account: accounts.account)) {
+            // Coming back from an article or the other tab runs this again;
+            // the list read before stays as it was.
+            let key = LoadKey(query: query, account: accounts.account)
+            guard shown != key || !model.hasLoaded else { return }
+            shown = key
             await model.show(query, api: api, accounts: accounts)
         }
     }
