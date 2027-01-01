@@ -72,21 +72,23 @@ extension View {
         }
     }
 
-    /// Hides the system's back button, for a screen that puts its own
-    /// `BackButton` in the bottom bar, and keeps the swipe from the screen's
-    /// leading edge going back, which hiding the button turns off.
-    func backButtonMoved(_ isMoved: Bool) -> some View {
-        navigationBarBackButtonHidden(isMoved)
+    /// Hides the system's back button, for a screen with a `CloseButton` of its
+    /// own, and keeps the swipe from the screen's leading edge going back,
+    /// which hiding the button turns off.
+    func backButtonReplaced() -> some View {
+        navigationBarBackButtonHidden()
             .background(BackSwipeKeeper())
     }
 }
 
-/// The system's back button, for a bar of the screen's own choosing.
-struct BackButton: View {
+/// Leaves a screen in place of the system's back button. A cross rather than
+/// the system's chevron, which beside a browser's own chevrons would read as
+/// going back a page.
+struct CloseButton: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Button("戻る", systemImage: "chevron.backward") { dismiss() }
+        Button("閉じる", systemImage: "xmark") { dismiss() }
     }
 }
 
