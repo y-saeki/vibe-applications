@@ -206,13 +206,22 @@ struct MyBookmarkListRoute: Hashable {}
 /// The signed-in user's bookmarks, private ones included, and a search over
 /// their titles, bodies, URLs and comments.
 struct MyBookmarkListView: View {
+    /// The bookmark open in the editor, which the list presents.
+    @State private var editing: MyBookmarkSearchHit?
     @Environment(AccountStore.self) private var accounts
     @AppStorage(AccountIconSetting.key) private var showsAccountIcon = AccountIconSetting.defaultValue
 
+    /// Hatena can refuse the token while the editor is open. Replacing the
+    /// list with the prompt would then close the editor and lose what was
+    /// typed, so the list stays and the editor asks for the sign-in itself.
+    private var api: BookmarkAPI? {
+        editing == nil ? accounts.bookmarkAPI : accounts.savedBookmarkAPI
+    }
+
     var body: some View {
         Group {
-            if let api = accounts.bookmarkAPI {
-                MyBookmarkList(api: api)
+            if let api {
+                MyBookmarkList(api: api, editing: $editing)
             } else {
                 SignInPrompt()
             }
@@ -256,13 +265,13 @@ struct MyBookmarkListView: View {
 
 private struct MyBookmarkList: View {
     let api: BookmarkAPI
+    @Binding var editing: MyBookmarkSearchHit?
     @State private var model = MyBookmarkListModel()
     @State private var searchText = ""
     /// What was last submitted, as opposed to what is being typed: every
     /// search is a request, so it waits for the return key. Empty lists
     /// every bookmark.
     @State private var query = ""
-    @State private var editing: MyBookmarkSearchHit?
     @Environment(AccountStore.self) private var accounts
     @Environment(FaviconSettingsStore.self) private var faviconSettings
     @Environment(\.openEntryFromPreview) private var openFromPreview
