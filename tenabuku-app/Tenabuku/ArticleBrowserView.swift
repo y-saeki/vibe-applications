@@ -316,9 +316,9 @@ struct ArticleBrowserView: View {
 
     /// Where the bar's buttons go.
     private enum BarLayout {
-        /// Along the bottom, going back included, where a thumb reaches them.
+        /// Along the bottom, closing included, where a thumb reaches them.
         case bottom
-        /// In the vertical bar at the side: going back and the page arrows at
+        /// In the vertical bar at the side: closing and the page chevrons at
         /// its top, the rest at its foot.
         case side
         /// On iPhone Duo's inner display held sideways, the page takes the
@@ -408,7 +408,7 @@ struct ArticleBrowserView: View {
                 screen = state
             })
             .onChange(of: barsAway, initial: true) { model.extendsToBottomEdge(barsAway) }
-            .backButtonMoved(layout != .side)
+            .backButtonReplaced()
             .verticalBarDisabled(layout == .fullScreen || barsAway)
             // Only the vertical bar uses the navigation bar. Elsewhere every
             // button is in the bottom bar, and an empty bar at the top would
@@ -433,10 +433,10 @@ struct ArticleBrowserView: View {
                 switch layout {
                 case .bottom, .fullScreen:
                     if #available(iOS 26.0, *) {
-                        // Going back to the list is a glass of its own, apart
-                        // from the page arrows, as the system's back button is.
+                        // Closing is a glass of its own, apart from the page
+                        // chevrons, as the system's back button is.
                         ToolbarItem(placement: .bottomBar) {
-                            BackButton()
+                            CloseButton()
                         }
                         ToolbarSpacer(.fixed, placement: .bottomBar)
                         ToolbarItemGroup(placement: .bottomBar) {
@@ -448,15 +448,26 @@ struct ArticleBrowserView: View {
                         }
                     } else {
                         ToolbarItemGroup(placement: .bottomBar) {
-                            BackButton()
+                            CloseButton()
                             pageButtons
                             Spacer()
                             entryButtons
                         }
                     }
                 case .side:
-                    ToolbarItemGroup(placement: .topBarLeading) {
-                        pageButtons
+                    if #available(iOS 26.0, *) {
+                        ToolbarItem(placement: .topBarLeading) {
+                            CloseButton()
+                        }
+                        ToolbarSpacer(.fixed, placement: .topBarLeading)
+                        ToolbarItemGroup(placement: .topBarLeading) {
+                            pageButtons
+                        }
+                    } else {
+                        ToolbarItemGroup(placement: .topBarLeading) {
+                            CloseButton()
+                            pageButtons
+                        }
                     }
                     ToolbarItemGroup(placement: .bottomBar) {
                         entryButtons
@@ -498,10 +509,11 @@ struct ArticleBrowserView: View {
 
     @ViewBuilder
     private var pageButtons: some View {
-        // Arrows, because the chevron is the button back to the list.
-        Button("前のページ", systemImage: "arrow.backward") { model.goBack() }
+        // Chevrons, as in Safari. The button back to the list is a cross, so
+        // that the two are not mistaken for each other.
+        Button("前のページ", systemImage: "chevron.backward") { model.goBack() }
             .disabled(!model.canGoBack)
-        Button("次のページ", systemImage: "arrow.forward") { model.goForward() }
+        Button("次のページ", systemImage: "chevron.forward") { model.goForward() }
             .disabled(!model.canGoForward)
     }
 
