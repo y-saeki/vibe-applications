@@ -2,6 +2,7 @@ import HatenaFeed
 import HatenaShared
 import HatenaUnofficial
 import PageDisplay
+import PageNavigation
 import SwiftUI
 import UIKit
 import WebKit
@@ -29,6 +30,8 @@ final class ArticleBrowserModel: NSObject {
     /// Whether the page has taken the whole screen with its own full-screen
     /// button, such as a web comic viewer's.
     private(set) var isPageFullScreen = false
+    /// Whether the load in progress was stopped because it led to another app.
+    @ObservationIgnored private var leftLoadToApp = false
     @ObservationIgnored private var lastOffset: CGFloat = 0
     @ObservationIgnored private var travel: CGFloat = 0
     /// How far a finger moves the page one way before the bar follows, so
@@ -199,21 +202,35 @@ extension ArticleBrowserModel: WKNavigationDelegate {
         preferences: WKWebpagePreferences,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
-        // A link to something other than a web page belongs to another app.
-        if navigationAction.navigationType == .linkActivated,
-           let url = navigationAction.request.url,
-           let scheme = url.scheme?.lowercased(),
-           !["http", "https"].contains(scheme) {
-            UIApplication.shared.open(url)
-            decisionHandler(.cancel, preferences)
-            return
+        let articleWebView = webView as? ArticleWebView
+        if let url = navigationAction.request.url {
+            let handoff = AppHandoff.decide(
+                for: url,
+                isLink: navigationAction.navigationType == .linkActivated,
+                isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true,
+                sinceTap: articleWebView?.timeSinceTap
+            )
+            if handoff != .load {
+                if handoff == .open {
+                    UIApplication.shared.open(url) { [weak articleWebView] opened in
+                        // One tap opens one app: back from it, the page may
+                        // still go on to the App Store, as YouTube's does when
+                        // it takes the app for missing.
+                        if opened { articleWebView?.forgetTap() }
+                    }
+                }
+                leftLoadToApp = true
+                decisionHandler(.cancel, preferences)
+                return
+            }
         }
-        (webView as? ArticleWebView)?.prepare(for: navigationAction, preferences: preferences)
+        articleWebView?.prepare(for: navigationAction, preferences: preferences)
         decisionHandler(.allow, preferences)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         loadError = nil
+        leftLoadToApp = false
         // A new page starts with the bar in view, and out of the last one's
         // full screen.
         isScrollingDown = false
@@ -235,6 +252,10 @@ extension ArticleBrowserModel: WKNavigationDelegate {
     private func record(_ error: Error) {
         // Following another link cancels the load in progress, which is not a failure.
         guard (error as? URLError)?.code != .cancelled else { return }
+        // Nor is a load stopped on its way to another app, which WebKit
+        // reports as interrupted (102) when it had already begun.
+        let nsError = error as NSError
+        if leftLoadToApp, nsError.domain == "WebKitErrorDomain", nsError.code == 102 { return }
         FailureLog.record(error)
         loadError = error
     }
@@ -654,6 +675,56 @@ private struct WebViewContainer: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
+/// Notes when the reader taps the page. It never recognizes, so the page and
+/// the web view's own gestures carry on as if it were not there.
+private final class TapObserver: UIGestureRecognizer {
+    /// How far a finger may move and still be tapping rather than scrolling.
+    private static let moveTolerance: CGFloat = 10
+
+    /// When the last tap ended, in time since the device started.
+    var lastTap: TimeInterval?
+    private var start: CGPoint?
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    // WebKit's own tap would otherwise end this one before it sees the finger lift.
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard touches.count == 1, let touch = touches.first, start == nil else {
+            state = .failed
+            return
+        }
+        start = touch.location(in: nil)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let start, let point = touches.first?.location(in: nil) else { return }
+        if hypot(point.x - start.x, point.y - start.y) > Self.moveTolerance {
+            state = .failed
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first { lastTap = touch.timestamp }
+        state = .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = .failed
+    }
+
+    override func reset() {
+        super.reset()
+        start = nil
+    }
+}
+
 /// The browser's web view. Its frame is where the page shows, so that apart
 /// from the bottom bar, which the page runs on under, nothing covers it.
 final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
@@ -670,6 +741,15 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
         pan.isEnabled = false
         return pan
     }()
+    private let tapObserver = TapObserver()
+
+    /// The time since the reader last tapped the page, or nil when they have
+    /// not, or when that tap already opened another app.
+    var timeSinceTap: TimeInterval? {
+        tapObserver.lastTap.map { ProcessInfo.processInfo.systemUptime - $0 }
+    }
+
+    func forgetTap() { tapObserver.lastTap = nil }
 
     init() {
         let configuration = WKWebViewConfiguration()
@@ -742,6 +822,8 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
         super.didMoveToSuperview()
         dismissPan.view?.removeGestureRecognizer(dismissPan)
         superview?.addGestureRecognizer(dismissPan)
+        tapObserver.view?.removeGestureRecognizer(tapObserver)
+        superview?.addGestureRecognizer(tapObserver)
     }
 
     override func safeAreaInsetsDidChange() {
