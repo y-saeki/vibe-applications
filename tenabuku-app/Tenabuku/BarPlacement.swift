@@ -49,14 +49,26 @@ extension View {
         }
     }
 
-    /// Shows the toolbar's search as a button until it is used, where the
-    /// system can (iOS 26 and later).
-    @ViewBuilder
-    func searchMinimizedToButton() -> some View {
-        if #available(iOS 26.0, *) {
-            searchToolbarBehavior(.minimize)
-        } else {
-            self
+    /// Shows a search field at the top while `isPresented`, for a screen with
+    /// a search button of its own. The field sits behind the content rather
+    /// than on it, so that the content keeps its scroll position as the field
+    /// comes and goes. It is there only while searching: one that stays would
+    /// show under the title, or break when iPhone Duo folds.
+    func searchField(
+        text: Binding<String>, isPresented: Binding<Bool>, prompt: LocalizedStringKey
+    ) -> some View {
+        background {
+            if isPresented.wrappedValue {
+                Color.clear.searchable(
+                    text: text,
+                    isPresented: isPresented,
+                    placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: prompt
+                )
+            }
+        }
+        .onChange(of: isPresented.wrappedValue) { _, isPresented in
+            if !isPresented { text.wrappedValue = "" }
         }
     }
 

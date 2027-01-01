@@ -208,6 +208,7 @@ struct MyBookmarkListView: View {
     let reselections: Int
     /// The bookmark open in the editor, which the list presents.
     @State private var editing: MyBookmarkSearchHit?
+    @State private var isSearching = false
     @Environment(AccountStore.self) private var accounts
 
     /// Hatena can refuse the token while the editor is open. Replacing the
@@ -220,7 +221,7 @@ struct MyBookmarkListView: View {
     var body: some View {
         Group {
             if let api {
-                MyBookmarkList(api: api, editing: $editing, reselections: reselections)
+                MyBookmarkList(api: api, editing: $editing, isSearching: $isSearching, reselections: reselections)
             } else {
                 SignInPrompt()
             }
@@ -228,14 +229,19 @@ struct MyBookmarkListView: View {
         .navigationTitle("マイブックマーク")
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
-            if #available(iOS 26.0, *) {
+            if api != nil {
                 // Over the list it searches, even where the other buttons
-                // move to a vertical bar at the side. Before iOS 26 the field
-                // sits under the title, where the system puts it.
-                DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
-                    .horizontalBarOnly()
-                // Apart from the settings, which are for the whole app.
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                // move to a vertical bar at the side. A button of our own:
+                // the system's search item goes into that bar whatever its
+                // axis behavior, and its field does not fit there.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("検索", systemImage: "magnifyingglass") { isSearching = true }
+                }
+                .horizontalBarOnly()
+                if #available(iOS 26.0, *) {
+                    // Apart from the settings, which are for the whole app.
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
             }
             SettingsToolbarItem(isShowingSettings: $isShowingSettings)
         }
@@ -245,6 +251,7 @@ struct MyBookmarkListView: View {
 private struct MyBookmarkList: View {
     let api: BookmarkAPI
     @Binding var editing: MyBookmarkSearchHit?
+    @Binding var isSearching: Bool
     let reselections: Int
     @State private var model = MyBookmarkListModel()
     @State private var searchText = ""
@@ -349,8 +356,7 @@ private struct MyBookmarkList: View {
             }
         }
         .listStyle(.plain)
-        .searchable(text: $searchText, prompt: "タイトル、本文、URL、コメント")
-        .searchMinimizedToButton()
+        .searchField(text: $searchText, isPresented: $isSearching, prompt: "タイトル、本文、URL、コメント")
         .onSubmit(of: .search) {
             query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         }
