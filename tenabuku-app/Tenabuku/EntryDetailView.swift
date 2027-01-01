@@ -183,6 +183,8 @@ extension CommentRowData {
 
 struct EntryDetailView: View {
     let entry: FeedItem
+    /// Nil while it is not known, which leaves the count out.
+    let bookmarkCount: Int?
     @State private var tab: EntryCommentsModel.Tab = .popular
     /// The page in view, which follows `tab` and sets it when swiped.
     @State private var page: EntryCommentsModel.Tab? = .popular
@@ -211,8 +213,9 @@ struct EntryDetailView: View {
         let model: EntryCommentsModel
     }
 
-    init(entry: FeedItem) {
+    init(entry: FeedItem, bookmarkCount: Int?) {
         self.entry = entry
+        self.bookmarkCount = bookmarkCount
         _popular = State(initialValue: EntryCommentsModel(url: entry.link, tab: .popular))
         _recent = State(initialValue: EntryCommentsModel(url: entry.link, tab: .recent))
     }
@@ -330,18 +333,20 @@ struct EntryDetailView: View {
     /// The bookmark count, and the tabs beside it.
     private var header: some View {
         HStack(alignment: .opticalCenter) {
-            Text("\(entry.bookmarkCount) users")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                // Placed by the glyphs it shows rather than by its line box,
-                // which keeps room below for descenders the count never has.
-                // Its baseline then sits on the foot of the tab labels'
-                // ideographs, which reach a little below a Latin baseline:
-                // centred on the box, the count's foot stood about a point
-                // above theirs and the count looked high.
-                .alignmentGuide(.opticalCenter) { d in
-                    d[.firstTextBaseline] - Self.headlineCapHeight(for: dynamicTypeSize) / 2 - countDrop
-                }
+            if let bookmarkCount {
+                Text("\(bookmarkCount) users")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                    // Placed by the glyphs it shows rather than by its line box,
+                    // which keeps room below for descenders the count never has.
+                    // Its baseline then sits on the foot of the tab labels'
+                    // ideographs, which reach a little below a Latin baseline:
+                    // centred on the box, the count's foot stood about a point
+                    // above theirs and the count looked high.
+                    .alignmentGuide(.opticalCenter) { d in
+                        d[.firstTextBaseline] - Self.headlineCapHeight(for: dynamicTypeSize) / 2 - countDrop
+                    }
+            }
             Spacer()
             Picker("並び順", selection: $tab) {
                 ForEach(EntryCommentsModel.Tab.allCases) { tab in
