@@ -208,7 +208,8 @@ extension ArticleBrowserModel: WKNavigationDelegate {
                 for: url,
                 isLink: navigationAction.navigationType == .linkActivated,
                 isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true,
-                sinceTap: articleWebView?.timeSinceTap
+                sinceTap: articleWebView?.timeSinceTap,
+                appWasMissing: articleWebView?.appWasMissing ?? false
             )
             if handoff != .load {
                 if handoff == .open {
@@ -216,7 +217,11 @@ extension ArticleBrowserModel: WKNavigationDelegate {
                         // One tap opens one app: back from it, the page may
                         // still go on to the App Store, as YouTube's does when
                         // it takes the app for missing.
-                        if opened { articleWebView?.forgetTap() }
+                        if opened {
+                            articleWebView?.forgetTap()
+                        } else {
+                            articleWebView?.appWasMissing = true
+                        }
                     }
                 }
                 leftLoadToApp = true
@@ -682,7 +687,11 @@ private final class TapObserver: UIGestureRecognizer {
     private static let moveTolerance: CGFloat = 10
 
     /// When the last tap ended, in time since the device started.
-    var lastTap: TimeInterval?
+    var lastTap: TimeInterval? {
+        didSet { appWasMissing = false }
+    }
+    /// Whether that tap tried to open another app and could not.
+    var appWasMissing = false
     private var start: CGPoint?
 
     init() {
@@ -747,6 +756,12 @@ final class ArticleWebView: WKWebView, UIGestureRecognizerDelegate {
     /// not, or when that tap already opened another app.
     var timeSinceTap: TimeInterval? {
         tapObserver.lastTap.map { ProcessInfo.processInfo.systemUptime - $0 }
+    }
+
+    /// Whether the last tap tried to open another app and could not.
+    var appWasMissing: Bool {
+        get { tapObserver.appWasMissing }
+        set { tapObserver.appWasMissing = newValue }
     }
 
     func forgetTap() { tapObserver.lastTap = nil }

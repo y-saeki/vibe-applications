@@ -6,9 +6,12 @@ final class AppHandoffTests: XCTestCase {
     private let youTube = URL(string: "vnd.youtube://m.youtube.com/watch?v=abc")!
 
     private func decide(
-        _ url: URL, isLink: Bool = false, isMainFrame: Bool = true, sinceTap: TimeInterval? = nil
+        _ url: URL, isLink: Bool = false, isMainFrame: Bool = true, sinceTap: TimeInterval? = nil,
+        appWasMissing: Bool = false
     ) -> AppHandoff {
-        AppHandoff.decide(for: url, isLink: isLink, isMainFrame: isMainFrame, sinceTap: sinceTap)
+        AppHandoff.decide(
+            for: url, isLink: isLink, isMainFrame: isMainFrame, sinceTap: sinceTap, appWasMissing: appWasMissing
+        )
     }
 
     func testWebPagesStayInTheBrowser() {
@@ -25,12 +28,15 @@ final class AppHandoffTests: XCTestCase {
 
     func testAScriptOpensAnAppAfterATap() {
         XCTAssertEqual(decide(youTube, sinceTap: 0.01), .open)
+        XCTAssertEqual(decide(youTube, sinceTap: AppHandoff.tapWindow + 0.1), .ignore)
     }
 
-    func testTheAppStoreOpensAFewSecondsAfterTheTap() {
+    func testTheAppStoreOpensLaterOnlyForAMissingApp() {
         let store = URL(string: "itms-appss://apps.apple.com/app/apple-store/id544007664")!
-        XCTAssertEqual(decide(store, sinceTap: 4), .open)
-        XCTAssertEqual(decide(store, sinceTap: AppHandoff.tapWindow + 0.1), .ignore)
+        XCTAssertEqual(decide(store, sinceTap: 4, appWasMissing: true), .open)
+        XCTAssertEqual(decide(store, sinceTap: AppHandoff.storeWindow + 0.1, appWasMissing: true), .ignore)
+        XCTAssertEqual(decide(store, sinceTap: 4), .ignore)
+        XCTAssertEqual(decide(youTube, sinceTap: 4, appWasMissing: true), .ignore)
     }
 
     func testAPageCannotOpenAnAppByItself() {
