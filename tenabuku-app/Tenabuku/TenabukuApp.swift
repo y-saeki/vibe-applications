@@ -11,7 +11,7 @@ struct TenabukuApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView()
+            RootView()
                 .environment(readHistory)
                 .environment(accounts)
                 .environment(mutes)
