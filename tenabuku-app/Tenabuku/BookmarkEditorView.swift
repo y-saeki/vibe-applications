@@ -19,6 +19,9 @@ final class BookmarkEditorModel {
     private(set) var userTags: [UserTag] = []
     private(set) var isWorking = false
     private(set) var actionError: Error?
+    /// The Hatena ID whose bookmark the form was filled in from, or nil until
+    /// it has been.
+    @ObservationIgnored private var loadedUser: String?
 
     init(url: URL) {
         self.url = url
@@ -32,7 +35,15 @@ final class BookmarkEditorModel {
         return tagInput.trimmingCharacters(in: .whitespaces).isEmpty ? Array(matches.prefix(20)) : matches
     }
 
+    /// Fills the form in. Once it has been, signing in again as the same user
+    /// leaves it alone: the token can be refused when the user saves, and what
+    /// they typed has to survive the new sign-in.
     func load(api: BookmarkAPI, accounts: AccountStore) async {
+        let user = accounts.account?.urlName
+        // The refused token's error no longer holds.
+        actionError = nil
+        if let loadedUser, loadedUser == user { return }
+        loadedUser = nil
         phase = .loading
         do {
             // The tags only help with typing, so their failure does not stop editing.
@@ -42,6 +53,7 @@ final class BookmarkEditorModel {
                 draft = BookmarkDraft(url: url, editing: saved)
             }
             userTags = await tags ?? []
+            loadedUser = user
             phase = .ready
         } catch {
             accounts.record(error)
@@ -103,7 +115,8 @@ struct BookmarkEditorView: View {
         Group {
             if let api = accounts.bookmarkAPI {
                 editor(api: api)
-                    // Signing in again gives a new token, which starts the load over.
+                    // Runs again after signing in again; the model decides
+                    // whether there is anything to load.
                     .task(id: accounts.account) { await model.load(api: api, accounts: accounts) }
             } else {
                 SignInPrompt()

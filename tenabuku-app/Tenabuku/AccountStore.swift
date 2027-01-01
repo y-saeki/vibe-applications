@@ -68,7 +68,13 @@ final class AccountStore {
     /// The account's bookmarks, or nil when nobody is signed in or the token
     /// has been refused.
     var bookmarkAPI: BookmarkAPI? {
-        guard let account, !needsSignInAgain, let signer = AppServices.oauthSigner else { return nil }
+        needsSignInAgain ? nil : savedBookmarkAPI
+    }
+
+    /// The same, but still there once the token has been refused, for a screen
+    /// that has to stay in place while the user signs in again.
+    var savedBookmarkAPI: BookmarkAPI? {
+        guard let account, let signer = AppServices.oauthSigner else { return nil }
         return BookmarkAPI(http: AppServices.http, signer: signer, token: account.token)
     }
 
